@@ -21,3 +21,21 @@ Official Workbench only; private personal estimate copies and scope coverage
 markups are outside the pilot. A protected archive never overwrites another.
 Failed/incomplete uploads are not visible in history. Keep staging records
 titled as QA samples and do not submit or send them.
+
+## Coverage and device counts on Staging
+Open drawing coverage on a saved package. This renders the archived original (not
+the derivative), keeps marks as an internal layer, and records normalized
+sheet coordinates linked to the selected included work item. Colors and the
+work-item filter do not change the estimate or approval state. Save marks before
+closing. The server validates scope, pages, selectable colors, coordinates and
+optimistic concurrency; older packages and revised estimates have distinct
+coverage histories, and coverage is read-only outside drafts.
+
+Select Count devices and then tap or click a symbol. A drag, wheel or two-finger
+gesture pans or zooms without counting. With focus on the drawing, WASD and arrow
+keys pan without changing your selected item or tool. Text inputs are unaffected.
+The viewer shows this-sheet and all-sheets count separately from estimated
+quantity. Applying a nonzero count explicitly saves the quantity on only the
+selected Default-estimator work item; no completion status changes. Keep
+drawings and marked areas private; neither ZIP includes marks. Registered plan
+overlays are planned separately, not part of this pilot.

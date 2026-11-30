@@ -27,7 +27,7 @@ export function sheetSuggestion(items,viewport){
  let title='';
  if(titleBlock.length===1&&numberBlock.length===1){
   const anchor=titleBlock[0],stop=numberBlock[0];
-  const labels=locations.filter(x=>x.py>anchor.py&&x.py<stop.py&&Math.abs(x.px-anchor.px)<viewport.width*.05).sort((a,b)=>a.py-b.py||a.px-b.px);
+  const labels=locations.filter(x=>x.py>anchor.py&&x.py<stop.py&&Math.abs(x.px-anchor.px)<viewport.width*.022).sort((a,b)=>a.py-b.py||a.px-b.px);
   if(labels.length&&labels.length<=4&&labels.every(x=>/^[\p{L}0-9][\p{L}0-9 /&(),.-]{2,74}$/u.test(x.t)))title=labels.map(x=>x.t).join(' ').slice(0,120);
  }
  return {number:IDs[0],title};

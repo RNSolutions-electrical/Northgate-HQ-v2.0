@@ -1,3 +1,5 @@
+import EstimateDrawingCoverage from './EstimateDrawingCoverage.jsx';
+import './drawingCoverage.css';
 import React,{useEffect,useRef,useState} from 'react';
 import {buildEstimatePackage,inspectDrawing,MAX_BASIS_BYTES,MAX_BASIS_FILES} from './estimatePackage.mjs';
 import {exportDraftProposalPdf,exportApprovedProposalPdf,exportInternalEstimateAuditPdf} from './proposalPdf.mjs';
@@ -15,8 +17,9 @@ function downloadBlob(blob,name){
  const url=URL.createObjectURL(blob),link=document.createElement('a');
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent}){
+export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyCount}){
  const dialog=useRef(null);
+ const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false);
  const [drawings,setDrawings]=useState([]),[jobs,setJobs]=useState(null),[job,setJob]=useState(defaultJob||''),[docs,setDocs]=useState([]),[doc,setDoc]=useState('');
  const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[history,setHistory]=useState([]);
  const estimateId=estimate.estimate_id,saveRevision=estimate.revision,version=estimate.estimates?.version_number||1;
@@ -91,8 +94,13 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    setStatus('');
   });
  }
- return <dialog ref={dialog} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();if(!busy)onClose();}} style={{maxWidth:760,width:'calc(100% - 32px)',maxHeight:'86vh'}}>
+ function close(){
+  if(busy)return;
+  if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
+ }
+ return <dialog ref={dialog} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
   <h2 id="estimate-package-title">Estimate packages</h2>
+  {coverage?<EstimateDrawingCoverage key={coverage.id} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onDirty={setCoverageDirty} onApplyCount={onApplyCount}/>:<>
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>
    <legend>Add drawings</legend>
@@ -121,7 +129,9 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    <p>{new Date(entry.completed_at).toLocaleString()} · Version {entry.estimate_version} · Saved state {entry.save_revision} · {entry.files.length} drawing {entry.files.length===1?'file':'files'}</p>
    <button type="button" disabled={busy} onClick={()=>download(entry,'customer')}>Download customer ZIP</button>
    <button type="button" disabled={busy} onClick={()=>download(entry,'internal')}>Download internal ZIP</button>
+   <button type="button" disabled={busy} onClick={()=>setCoverage(entry)}>Open drawing coverage</button>
   </div>):<p>No saved packages for this estimate version.</p>}
-  <p><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Close</button></p>
+  </>}
+  <p><button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button></p>
  </dialog>;
 }

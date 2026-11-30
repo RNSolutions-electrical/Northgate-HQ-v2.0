@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {normalizedPoint,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive} from './drawingCoverage.mjs';
+import {zipFiles} from './estimatePackage.mjs';
+
+test('a tap counts once, never a drag, pinch or non-count gesture',()=>{
+ assert.equal(pointerIntent('count',4,1,0),'marker');
+ for(const sample of [[7,1,0],[0,2,0],[0,1,1]])assert.equal(pointerIntent('count',...sample),'pan');
+ assert.equal(pointerIntent('highlight',30,1,0),'highlight');
+ assert.equal(pointerIntent('rectangle',60,1,0),'rectangle');
+ assert.deepEqual(normalizedPoint(300,280,{left:100,top:80,width:800,height:400}),[.25,.5]);
+ assert.deepEqual(normalizedPoint(150,140,{left:0,top:0,width:600,height:280}),[.25,.5]);
+});
+test('WASD pans only when not typing or running a modified shortcut',()=>{
+ assert.deepEqual(navigationDelta({key:'D'}),[-42,0]);
+ assert.deepEqual(navigationDelta({key:'W',shiftKey:true}),[0,105]);
+ assert.equal(navigationDelta({key:'a',ctrlKey:true}),null);
+ assert.equal(navigationDelta({key:'w',target:{closest:()=>({})}}),null);
+});
+test('only device markers count per sheet or across sheets and applying changes only the selected item',()=>{
+ const marks=[{item:'a',file:0,page:2,kind:'marker'},{item:'a',file:1,page:1,kind:'marker'},
+  {item:'a',file:0,page:2,kind:'rectangle'},{item:'b',file:0,page:2,kind:'marker'}];
+ assert.deepEqual(countsFor(marks,'a',0,2),{page:1,total:2});
+ const raw={entries:[{items:[{id:'a',qty:7},{id:'b',qty:8}]}]},next=applyDrawingCount(raw,'a',2);
+ assert.equal(next.entries[0].items[0].qty,2);assert.equal(raw.entries[0].items[0].qty,7);
+ assert.deepEqual(next.entries[0].items[1],raw.entries[0].items[1]);
+ assert.throws(()=>applyDrawingCount(raw,'invalid',1));assert.throws(()=>applyDrawingCount(raw,'a',0));
+});
+test('viewer reads the exact original rather than the stamped derivative',async()=>{
+ const bytes=Uint8Array.of(9,3,7),archive=await zipFiles([{name:'Stamped drawings/01 - Plan.pdf',bytes:Uint8Array.of(6)},{name:'Original drawings/01 - Plan.pdf',bytes}]).arrayBuffer();
+ assert.deepEqual(originalFromArchive(archive,0,'Plan.pdf'),bytes);
+ assert.throws(()=>originalFromArchive(archive,1,'Plan.pdf'),/unavailable/);
+});
