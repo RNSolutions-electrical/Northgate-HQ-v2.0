@@ -78,6 +78,13 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  },[]);
  useEffect(()=>{onDirty(dirty);return()=>onDirty(false);},[dirty,onDirty]);
  function change(next){setMarks(next);setDirty(true);setStatus('');}
+ function undoLastMark(){
+  const last=localMarks.at(-1);
+  if(!mutable||!last)return;
+  change(marks.filter(m=>m.id!==last.id));
+  // Move focus before the last undo can disable the button.
+  pane.current?.focus({preventScroll:true});
+ }
  function pdown(e){
   if(!dims||e.button>1)return;
   e.currentTarget.focus({preventScroll:true});
@@ -162,7 +169,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   </div>
   <div className="coverage-toolbar">
    <p aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · Carried quantity: {active?.qty??'—'}</p>
-   <button type="button" disabled={!mutable||!localMarks.length} onClick={()=>change(marks.filter(m=>m.id!==localMarks.at(-1).id))}>Undo last mark on sheet</button>
+   <button type="button" disabled={!mutable||!localMarks.length} onClick={undoLastMark}>Undo last mark on sheet</button>
    <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>change(marks.filter(m=>m.id!==e.target.value))}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{i+1}. {m.kind} ({Math.round(m.points[0][0]*100)}%, {Math.round(m.points[0][1]*100)}%)</option>)}</select></label>
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
    <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total);})}>Apply {counts.total} to estimate quantity</button>
