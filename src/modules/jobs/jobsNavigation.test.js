@@ -25,3 +25,39 @@ test('project overview and financials are stable direct routes', async () => {
   assert.equal(jobRecordUrl('../other', 'financials'), null);
   assert.equal(jobRecordUrl(id, 'materials'), null);
 });
+
+test('job number URLs are readable; legacy IDs, missing numbers and collisions are safe', async () => {
+  const { jobNumberSlug, jobRecordFromPath, jobRecordUrl, jobRouteKey, resolveJobRecordId } = await import('./jobsNavigation.js');
+  const id = '00112233-4455-6677-8899-aabbccddeeff';
+  const otherId = '00112233-4455-6677-8899-aabbccddeefd';
+  const job = { id, job_number: '112 N East', job_type: 'project' };
+  const other = { id: otherId, job_number: '112-N. East', job_type: 'project' };
+  assert.equal(jobNumberSlug(' 112 N. East - '), '112-n-east');
+  assert.equal(jobNumberSlug(id), '');
+  assert.equal(jobRouteKey(job, [job]), '112-n-east');
+  for (const tab of ['details', 'assignments', 'buyout', 'financials']) {
+    const path = jobRecordUrl(jobRouteKey(job, [job]), tab);
+    assert.equal(path, '/jobs/112-n-east/' + tab);
+    assert.equal(resolveJobRecordId(jobRecordFromPath(path), [job]), id);
+    assert.equal(resolveJobRecordId(jobRecordFromPath(path), []), '');
+    assert.equal(resolveJobRecordId(jobRecordFromPath(path), [job, other]), '');
+    assert.equal(resolveJobRecordId(jobRecordFromPath(jobRecordUrl(id, tab)), [job, other]), id);
+  }
+  assert.equal(jobRouteKey(job, [job, other]), id);
+  assert.equal(jobRouteKey(job, [job, { ...other, archived_at: '2026-11-30' }]), '112-n-east');
+  assert.equal(jobRouteKey({ id }, []), id);
+  assert.equal(jobRecordFromPath('/jobs/../financials'), null);
+});
+
+test('address is an editable job-number default, not an override', async () => {
+  const { jobNumberWithAddress, jobRecordFromPath, jobRouteKey, resolveJobRecordId } = await import('./jobsNavigation.js');
+  const id = '00112233-4455-6677-8899-aabbccddeeff';
+  const job = { id, job_number: '', address_line1: '112 N East Street' };
+  assert.equal(jobNumberWithAddress(' 2401 ', job.address_line1), '2401');
+  assert.equal(jobNumberWithAddress('   ', job.address_line1), '112 N East Street');
+  assert.equal(jobNumberWithAddress('', '  '), null);
+  assert.equal(jobRouteKey(job, [job]), '112-n-east-street');
+  assert.equal(resolveJobRecordId(jobRecordFromPath('/jobs/112-n-east-street/financials'), [job]), id);
+  const collision = { id: '00112233-4455-6677-8899-aabbccddeef0', job_number: '112-N-East-Street' };
+  assert.equal(jobRouteKey(job, [job, collision]), id);
+});

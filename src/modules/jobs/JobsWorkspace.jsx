@@ -62,7 +62,7 @@ import {createFinancialDivisionResolver,groupFinancialDivisions,validateFinancia
 import { requiresAuditReason, hasReasonCoverage } from '../../services/auditPolicy.js';
 import { createSupabaseClient } from '../../services/supabaseClient.js';
 import { uiElementAttributes } from '../../config/uiTerminology.js';
-import { JOB_DIRECTORY_SECTIONS, jobRecordFromPath, jobRecordUrl, jobDirectorySectionFromSearch, jobDirectorySectionUrl, jobDirectoryTitle } from './jobsNavigation.js';
+import { JOB_DIRECTORY_SECTIONS, jobNumberWithAddress, jobRecordFromPath, jobRecordUrl, jobRouteKey, resolveJobRecordId, jobDirectorySectionFromSearch, jobDirectorySectionUrl, jobDirectoryTitle } from './jobsNavigation.js';
 
 const EMPTY_JOBS = Object.freeze([]);
 const DOCUMENT_BUCKET = 'northgate-files';
@@ -88,6 +88,7 @@ const DEFAULT_JOB_FORM = Object.freeze({
   division: '',
   sub_divisions: [],
   job_number: '',
+  jobNumberAutofilled: false,
   name: '',
   status: 'active',
   job_type: 'job',
@@ -1967,7 +1968,8 @@ function jobToForm(job) {
     ...DEFAULT_JOB_FORM,
     division: job.division || '',
     sub_divisions: (job.sub_divisions || []).map((item) => item.division).filter(Boolean),
-    job_number: job.job_number || '',
+    job_number: job.job_number || (job.job_type === 'service_call' ? '' : job.address_line1 || ''),
+    jobNumberAutofilled: !job.job_number && job.job_type !== 'service_call' && Boolean(job.address_line1),
     name: job.name || '',
     status: JOB_STATUS_OPTIONS.includes(job.status) ? job.status : 'active',
     job_type: job.job_type === 'service_call' ? 'service_call' : 'job',
@@ -2228,9 +2230,9 @@ export function JobsWorkspace({ permissions }) {
   const permitNavigationApproved=useRef(false);
   const guardPermit=action=>{if(permitPanelState.busy)return;if(activeTab==='permits'&&permitPanelState.dirty)setLeavePermit(()=>action);else action();};
   const [localJobId, setLocalJobId] = useState('');
-  const selectedJobId = recordRoute?.id ?? localJobId;
+  const selectedJobId = recordRoute ? resolveJobRecordId(recordRoute, directory.jobs) : localJobId;
   function setActiveTab(next) {
-    const url = recordRoute && jobRecordUrl(recordRoute.id, next);
+    const url = recordRoute && selectedJobId && jobRecordUrl(jobRouteKey(selectedJob, directory.jobs), next);
     if (url) {
       if (url !== location.pathname) navigate(url, { state: { jobsDirectory: location.state?.jobsDirectory } });
     } else setLocalTab(next);
@@ -2241,9 +2243,9 @@ export function JobsWorkspace({ permissions }) {
   const [createdJobNavigation,setCreatedJobNavigation]=useState(null);
   useEffect(()=>{
     if(!createdJobNavigation||jobForm.isSaving)return;
-    const {url,priorDirectory}=createdJobNavigation;
+    const {url,priorDirectory,replace=false}=createdJobNavigation;
     setCreatedJobNavigation(null);
-    navigate(url,{state:{jobsDirectory:priorDirectory}});
+    navigate(url,{replace,state:{jobsDirectory:priorDirectory}});
   },[createdJobNavigation,jobForm.isSaving,navigate]);
   const [jobAction, setJobAction] = useState({ action: '', error: null, success: '' });
   const [uploadState, setUploadState] = useState(DEFAULT_UPLOAD_STATE);
@@ -2346,6 +2348,11 @@ export function JobsWorkspace({ permissions }) {
   const selectedJob = filteredJobs.find((job) => job.id === String(selectedJobId).toLowerCase())
     ?? jobs.find((job) => job.id === String(selectedJobId).toLowerCase())
     ?? null;
+  useEffect(() => {
+    if (!recordRoute?.id || !recordRoute.tab || !selectedJob || directory.isLoading || directory.error) return;
+    const key = jobRouteKey(selectedJob, jobs);
+    if (key && key !== recordRoute.id) navigate(jobRecordUrl(key, recordRoute.tab), { replace: true, state: location.state });
+  }, [directory.isLoading, directory.error, jobs, location.state, navigate, recordRoute?.id, recordRoute?.tab, selectedJob]);
   const isDirectoryMode = !selectedJob && mode === 'browse';
   const isFocusedWorkspace = Boolean(selectedJob) || mode === 'create' || mode === 'edit' || Boolean(buyoutWorkspaceMode);
   useEffect(() => {
@@ -2500,7 +2507,7 @@ export function JobsWorkspace({ permissions }) {
     if (!recordRoute && localJobId && !directory.isLoading && !jobs.some((job) => job.id === localJobId)) {
       setLocalJobId('');
     }
-  }, [jobs, localJobId, recordRoute?.id, directory.isLoading]);
+  }, [jobs, localJobId, recordRoute?.id, recordRoute?.slug, directory.isLoading]);
 
   useEffect(() => {
     const previousSelectedJobId = previousSelectedJobIdRef.current;
@@ -2535,7 +2542,7 @@ export function JobsWorkspace({ permissions }) {
 
   useEffect(() => {
     if (!recordRoute && !visibleTabs.some((tab) => tab.key === localTab)) setLocalTab('overview');
-  }, [localTab, visibleTabs, recordRoute?.id]);
+  }, [localTab, visibleTabs, recordRoute?.id, recordRoute?.slug]);
 
   useEffect(() => {
     if (!schedulePrintMode) return undefined;
@@ -2559,7 +2566,7 @@ export function JobsWorkspace({ permissions }) {
     if (showForecast || v2FinancialsDirty) return;
     setIsBudgetDivisionPickerOpen(false);
     setGuidedChangeOrder(undefined);
-    const url=job.job_type!=='service_call'&&jobRecordUrl(job.id);
+    const url=job.job_type!=='service_call'&&jobRecordUrl(jobRouteKey(job, jobs));
     if(url){setLocalJobId('');setLocalTab('overview');navigate(url,{state:{jobsDirectory:location.pathname+location.search}});}
     else {setLocalJobId(job.id);setLocalTab('overview');}
     setMode('browse');
@@ -2675,7 +2682,7 @@ export function JobsWorkspace({ permissions }) {
 
     return {
       division: jobForm.division || selectedJob?.division,
-      job_number: jobForm.job_number.trim() || null,
+      job_number: jobNumberWithAddress(jobForm.jobNumberAutofilled && jobType==='service_call' ? '' : jobForm.job_number, jobType==='service_call' ? '' : jobForm.address_line1),
       name: jobForm.name.trim(),
       status: JOB_STATUS_OPTIONS.includes(jobForm.status) ? jobForm.status : 'active',
       description: jobForm.description.trim() || null,
@@ -2809,7 +2816,11 @@ export function JobsWorkspace({ permissions }) {
 
       setJobForm(DEFAULT_JOB_FORM);
       setJobAction({ action: '', error: null, success: `${data?.name || name} updated.` });
-      setLocalJobId(data?.id || selectedJob.id);
+      if(recordRoute&&recordRoute.slug&&
+         (payload.job_number!==selectedJob.job_number||payload.address_line1!==selectedJob.address_line1)){
+        const url=jobRecordUrl(selectedJob.id,recordRoute.tab);
+        if(url)setCreatedJobNavigation({url,priorDirectory:location.state?.jobsDirectory,replace:true});
+      }else if(!recordRoute)setLocalJobId(data?.id || selectedJob.id);
       setActiveView(data?.status || 'active');
       if(!recordRoute)setLocalTab('overview');
       setMode('browse');
@@ -6386,7 +6397,8 @@ export function JobsWorkspace({ permissions }) {
                       <input
                         type="text"
                         value={jobForm.job_number}
-                        onChange={(event) => setJobForm((current) => ({ ...current, job_number: event.target.value, error: null, success: '' }))}
+                        placeholder={jobForm.job_type==='service_call' ? undefined : jobForm.address_line1.trim() || 'Defaults to Address Line 1'}
+                        onChange={(event) => setJobForm((current) => ({ ...current, job_number: event.target.value, jobNumberAutofilled: false, error: null, success: '' }))}
                         placeholder="Optional"
                         disabled={jobForm.isSaving}
                       />
@@ -6467,7 +6479,13 @@ export function JobsWorkspace({ permissions }) {
                       <input
                         type="text"
                         value={jobForm.address_line1}
-                        onChange={(event) => setJobForm((current) => ({ ...current, address_line1: event.target.value, error: null, success: '' }))}
+                        onChange={(event) => {
+                          const address=event.target.value;
+                          setJobForm((current) => {
+                            const useDefault=current.job_type!=='service_call'&&(current.jobNumberAutofilled||!current.job_number.trim());
+                            return { ...current,address_line1:address,...(useDefault?{job_number:address.trim(),jobNumberAutofilled:true}:{}),error:null,success:'' };
+                          });
+                        }}
                         placeholder="Street address"
                         disabled={jobForm.isSaving}
                       />

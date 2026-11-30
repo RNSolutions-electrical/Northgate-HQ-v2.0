@@ -6,11 +6,11 @@ This is a routing and folder-map change, not a rebuild or a data migration.
 | --- | --- |
 | `/estimates`, `/estimates/workbench`, `/estimates/assemblies` | `src/App.jsx` → `src/modules/estimates/workbench/WorkbenchRoute.jsx` |
 | `/estimates/:estimateId` | Same workbench, with an ID from the accessible directory. Division and personal directory are URL query parameters. |
-| `/jobs/:jobId` and `/jobs/:jobId/financials` | `src/modules/jobs/jobsNavigation.js` and `JobsWorkspace.jsx`; Financials V2 is in `FinancialsV2.jsx`. |
+| `/jobs/:jobNumber` and `/jobs/:jobNumber/financials` | `src/modules/jobs/jobsNavigation.js` and `JobsWorkspace.jsx`; Financials V2 is in `FinancialsV2.jsx`. |
 | App-wide history and auth | `src/main.jsx`, `src/App.jsx`; Netlify serves the app shell on a deep link. |
 
 Estimate and job IDs are different. A linked estimate can open its associated
-job; financials live with the job. Review-queue records, service-call
+job; financials live with the job. For example, staging job number `112 N East` uses `/jobs/112-n-east`. The existing UUID URLs still resolve and replace themselves with the readable path when unambiguous. A blank Job Number defaults to Address Line 1 in the Jobs form, and existing blank-number jobs use it in the URL without rewriting saved rows. Manual job numbers win. If neither produces an unambiguous readable slug in the accessible directory, the link falls back to the UUID. A typed ambiguous slug is unavailable. Recheck normalized numbers across the full directory before a Production rollout. Review-queue records, service-call
 sub-workspaces, and modal editors are not newly addressable in this pilot.
 API permissions and database writes are unchanged. Unknown or unauthorized
 records stay unavailable. The file layout does not require a new router or
