@@ -39,6 +39,11 @@ import { ChangeOrderWorkspace } from './ChangeOrderWorkspace.jsx';
 import { GuidedChangeOrder } from '../silas/GuidedChangeOrder.jsx';
 import { ServiceCallsWorkspace } from '../service-calls/ServiceCallsWorkspace.jsx';
 import { BillingActions } from './BillingActions.jsx';
+import { JobForecastPanel } from './JobForecastPanel.jsx';
+import { FinancialsPreview } from './FinancialsPreview.jsx';
+import { FinancialsV2 } from './FinancialsV2.jsx';
+import { FinancialsLanding } from './FinancialsLanding.jsx';
+import { approvedContractChanges, financialContractSummary } from './financialsLanding.js';
 import { FinancialExportDialog } from './FinancialExportDialog.jsx';
 import { FinancialLineDivisionPicker } from './FinancialLineDivisionPicker.jsx';
 import { JobFinancialProposalQueue } from './JobFinancialProposalQueue.jsx';
@@ -409,6 +414,7 @@ const JOB_CHANGE_ORDER_SELECT_FIELDS = [
   'created_at',
   'updated_at',
   'change_order_allocations(id, project_division_id, budget_line_id, amount)',
+  'archived_at',
 ].join(', ');
 
 const JOB_SCHEDULE_SELECT_FIELDS = [
@@ -1581,6 +1587,8 @@ function useJobBudgetLines({ enabled, jobId }) {
         if (isMounted) {
           setState({
             isLoading: false,
+            loadedJobId: jobId,
+            loadedRefreshKey: refreshKey,
             error: null,
             lines: mergeFinancialNames(data ?? EMPTY_BUDGET_LINES, names.data || {}),
             divisions: names.data?.divisions || [],
@@ -1591,6 +1599,8 @@ function useJobBudgetLines({ enabled, jobId }) {
         if (isMounted) {
           setState({
             isLoading: false,
+            loadedJobId: jobId,
+            loadedRefreshKey: refreshKey,
             error,
             lines: EMPTY_BUDGET_LINES,
             divisions: [],
@@ -1607,7 +1617,7 @@ function useJobBudgetLines({ enabled, jobId }) {
   }, [enabled, getToken, jobId, refreshKey]);
 
   return {
-    ...state,
+    ...state, matchesJob: enabled && state.loadedJobId === jobId && state.loadedRefreshKey === refreshKey,
     reload: () => setRefreshKey((current) => current + 1),
   };
 }
@@ -1651,6 +1661,8 @@ function useJobRevenueLines({ enabled, jobId }) {
         if (isMounted) {
           setState({
             isLoading: false,
+            loadedJobId: jobId,
+            loadedRefreshKey: refreshKey,
             error: null,
             lines: mergeFinancialNames(data ?? EMPTY_REVENUE_LINES,names.data || {}),
           });
@@ -1660,6 +1672,8 @@ function useJobRevenueLines({ enabled, jobId }) {
         if (isMounted) {
           setState({
             isLoading: false,
+            loadedJobId: jobId,
+            loadedRefreshKey: refreshKey,
             error,
             lines: EMPTY_REVENUE_LINES,
           });
@@ -1675,7 +1689,7 @@ function useJobRevenueLines({ enabled, jobId }) {
   }, [enabled, getToken, jobId, refreshKey]);
 
   return {
-    ...state,
+    ...state, matchesJob: enabled && state.loadedJobId === jobId && state.loadedRefreshKey === refreshKey,
     reload: () => setRefreshKey((current) => current + 1),
   };
 }
@@ -1702,17 +1716,17 @@ function useJobChangeOrders({ enabled, jobId }) {
           .eq('job_id', jobId)
           .order('created_at', { ascending: false });
         if (error) throw error;
-        if (isMounted) setState({ isLoading: false, error: null, rows: data ?? EMPTY_CHANGE_ORDERS });
+        if (isMounted) setState({ isLoading: false, loadedJobId: jobId, loadedRefreshKey: refreshKey, error: null, rows: data ?? EMPTY_CHANGE_ORDERS });
       } catch (error) {
         console.error('Job change orders failed to load', error);
-        if (isMounted) setState({ isLoading: false, error, rows: EMPTY_CHANGE_ORDERS });
+        if (isMounted) setState({ isLoading: false, loadedJobId: jobId, loadedRefreshKey: refreshKey, error, rows: EMPTY_CHANGE_ORDERS });
       }
     }
     load();
     return () => { isMounted = false; };
   }, [enabled, getToken, jobId, refreshKey]);
 
-  return { ...state, reload: () => setRefreshKey((current) => current + 1) };
+  return { ...state, matchesJob: enabled && state.loadedJobId === jobId && state.loadedRefreshKey === refreshKey, reload: () => setRefreshKey((current) => current + 1) };
 }
 
 function useJobChangeOrderPostings({ enabled, jobId }) {
@@ -1733,16 +1747,16 @@ function useJobChangeOrderPostings({ enabled, jobId }) {
         const client = createSupabaseClient(token);
         const { data, error } = await client.from('change_order_financial_postings').select('*').eq('job_id', jobId);
         if (error) throw error;
-        if (isMounted) setState({ isLoading: false, error: null, rows: data || [] });
+        if (isMounted) setState({ isLoading: false, loadedJobId: jobId, loadedRefreshKey: refreshKey, error: null, rows: data || [] });
       } catch (error) {
-        if (isMounted) setState({ isLoading: false, error, rows: [] });
+        if (isMounted) setState({ isLoading: false, loadedJobId: jobId, loadedRefreshKey: refreshKey, error, rows: [] });
       }
     }
     load();
     return () => { isMounted = false; };
   }, [enabled, getToken, jobId, refreshKey]);
 
-  return { ...state, reload: () => setRefreshKey((current) => current + 1) };
+  return { ...state, matchesJob: enabled && state.loadedJobId === jobId && state.loadedRefreshKey === refreshKey, reload: () => setRefreshKey((current) => current + 1) };
 }
 
 function useJobScheduleItems({ enabled, jobId }) {
@@ -2236,12 +2250,18 @@ export function JobsWorkspace({ permissions }) {
   const [isBudgetImportOpen, setIsBudgetImportOpen] = useState(false);
   const [isBudgetTemplateOpen, setIsBudgetTemplateOpen] = useState(false);
   const [isBudgetBulkInputOpen, setIsBudgetBulkInputOpen] = useState(false);
+  const [forecastJobId, setForecastJobId] = useState(null);
+  const [legacyFinancialsJobId, setLegacyFinancialsJobId] = useState(null);
+  const [v2BillingContext, setV2BillingContext] = useState(null);
+  const [v2FinancialsDirty,setV2FinancialsDirty] = useState(false);
+  const [financialsWorkspaceJobId, setFinancialsWorkspaceJobId] = useState(null);
   const [collapsedBudgetDivisions, setCollapsedBudgetDivisions] = useState({});
   const [collapsedRevenueDivisions, setCollapsedRevenueDivisions] = useState({});
   const [changeOrderWorkspaceOrder, setChangeOrderWorkspaceOrder] = useState(undefined);
   const [guidedChangeOrder, setGuidedChangeOrder] = useState(undefined);
   const [changeOrderSort, setChangeOrderSort] = useState({ key: '', direction: 'asc' });
   const [adjustmentView, setAdjustmentView] = useState('all');
+  const [approvedAdjustmentJob, setApprovedAdjustmentJob] = useState(null);
   const [budgetImport, setBudgetImport] = useState(DEFAULT_BUDGET_IMPORT);
   const [budgetBulkInput, setBudgetBulkInput] = useState(DEFAULT_BUDGET_BULK_INPUT);
   const [budgetTemplateAction, setBudgetTemplateAction] = useState({ key: '', error: null, success: '' });
@@ -2335,7 +2355,14 @@ export function JobsWorkspace({ permissions }) {
   const canProposeSelectedBudget = canViewFinancials && permissions.permissionSource === 'server';
   const canEditDivisionNames=canProposeSelectedBudget && selectedJob?.job_type!=='service_call';
   const isEditingDivisionNames=Boolean(selectedJob && divisionNameEditJobId===selectedJob.id && activeTab==='financials' && mode==='browse' && canEditDivisionNames);
-  const hasActiveEdit=Boolean(budgetForm.id||isAddingBudgetLine||budgetForm.isSaving||revenueForm.id||isAddingRevenueLine||revenueForm.isSaving||buyoutWorkspaceMode||scheduleForm.id||isAddingScheduleItem||scheduleForm.isSaving||isBudgetBulkInputOpen||isBudgetImportOpen||isBudgetTemplateOpen);
+  const financialsVersionEnabled = ['production', 'staging'].includes(import.meta.env.VITE_APP_ENV || 'production') && canViewFinancials && permissions.permissionSource === 'server';
+  const showLegacyFinancials = financialsVersionEnabled && legacyFinancialsJobId === selectedJob?.id;
+  const isV2Billing = financialsVersionEnabled && v2BillingContext != null && v2BillingContext.jobId === selectedJob?.id;
+  useEffect(() => {setLegacyFinancialsJobId(null);setV2BillingContext(null);},[selectedJob?.id]);
+  const showFinancialsWorkspace = import.meta.env.VITE_APP_ENV === 'staging' && financialsWorkspaceJobId === selectedJob?.id && canViewFinancials && canApproveSelectedBudget;
+  const showForecast = (forecastJobId === selectedJob?.id && canApproveSelectedBudget) || showFinancialsWorkspace;
+  useEffect(() => { setForecastJobId(null); setFinancialsWorkspaceJobId(null); }, [selectedJob?.id, activeTab]);
+  const hasActiveEdit=Boolean(v2FinancialsDirty||showForecast||budgetForm.id||isAddingBudgetLine||budgetForm.isSaving||revenueForm.id||isAddingRevenueLine||revenueForm.isSaving||buyoutWorkspaceMode||scheduleForm.id||isAddingScheduleItem||scheduleForm.isSaving||isBudgetBulkInputOpen||isBudgetImportOpen||isBudgetTemplateOpen);
   const handleDivisionNameEditorState=useCallback(state=>setDivisionNameEditor(state),[]);
   useEffect(()=>{setDivisionNameEditJobId('');setDivisionNameEditor({open:false,busy:false});},[selectedJobId]);
   useEffect(()=>{if(activeTab!=='financials'||mode!=='browse'||!canEditDivisionNames)setDivisionNameEditJobId('');},[activeTab,mode,canEditDivisionNames]);
@@ -2505,6 +2532,7 @@ export function JobsWorkspace({ permissions }) {
   }, [schedulePrintMode]);
 
   function selectJob(job) {
+    if (showForecast || v2FinancialsDirty) return;
     setIsBudgetDivisionPickerOpen(false);
     setGuidedChangeOrder(undefined);
     setSelectedJobId(job.id);
@@ -2532,6 +2560,7 @@ export function JobsWorkspace({ permissions }) {
   }
 
   function returnToJobList(confirmed=false) {
+    if (showForecast || v2FinancialsDirty) return;
     if(confirmed!==true&&activeTab==='permits'&&(permitPanelState.dirty||permitPanelState.busy)){guardPermit(()=>returnToJobList(true));return;}
     setPermitPanelState({dirty:false,busy:false});
     setSelectedJobId('');
@@ -3718,6 +3747,20 @@ export function JobsWorkspace({ permissions }) {
     } catch (error) {
       setBudgetTemplateAction({ key: '', error, success: '' });
     }
+  }
+
+  async function saveJobForecast(jobId, patches) {
+    if (patches === null) {jobBudget.reload();return;}
+    if (!canApproveSelectedBudget || selectedJob?.id !== jobId) {
+      throw new Error('Open the job again before saving forecasts.');
+    }
+    const token = await getSupabaseAccessToken(getToken);
+    const client = createSupabaseClient(token);
+    const { error } = await client.rpc('save_job_financial_batch', {
+      p_job_id: jobId, p_lines: patches, p_reason: null,
+    });
+    if (error) throw error;
+    jobBudget.reload();
   }
 
   async function handleBudgetBulkInput(event) {
@@ -4952,6 +4995,8 @@ export function JobsWorkspace({ permissions }) {
     }
 
     if (activeTab === 'change_orders') {
+      const approvedOnly = approvedAdjustmentJob === selectedJob.id;
+      const approvedSelection = approvedOnly && jobChangeOrders.matchesJob ? approvedContractChanges(jobChangeOrders.rows) : null;
       const changeOrderColumns = [
         { key: 'co_number', header: 'Number', sortable: true, render: (row) => <strong>{row.co_number}</strong> },
         { key: 'record_type', header: 'Type', render: (row) => row.record_type === 'credit' ? 'Credit' : 'Change Order' },
@@ -4969,13 +5014,17 @@ export function JobsWorkspace({ permissions }) {
             <button type="button" className="secondary-button" onClick={() => setGuidedChangeOrder(null)}>Help Me Build It</button>
             </div>
           ) : null}
+          {approvedOnly && <div className="job-financials-quick-actions">
+            <button type="button" className="secondary-button" onClick={() => setApprovedAdjustmentJob(null)}>Show all changes</button>
+            <span>Showing current approved changes and credits</span>
+          </div>}
           <DataTable
             columns={changeOrderColumns}
-            rows={filterAdjustments(sortedChangeOrders, adjustmentView)}
+            rows={approvedOnly ? sortedChangeOrders.filter(row => approvedSelection?.ids.has(row.id)) : filterAdjustments(sortedChangeOrders, adjustmentView)}
             getRowKey={(row) => row.id}
             permissions={permissions}
-            isLoading={jobChangeOrders.isLoading}
-            error={jobChangeOrders.error}
+            isLoading={jobChangeOrders.isLoading || (approvedOnly && !jobChangeOrders.matchesJob)}
+            error={jobChangeOrders.error || (approvedOnly && jobChangeOrders.matchesJob && !approvedSelection ? new Error('Approval totals require a review of the change-order revision history.') : null)}
             sortKey={changeOrderSort.key}
             sortDirection={changeOrderSort.direction}
             onSort={sortChangeOrders}
@@ -4989,6 +5038,12 @@ export function JobsWorkspace({ permissions }) {
       );
     }
 
+    if (activeTab === 'financials' && showForecast && !showFinancialsWorkspace) {
+      return <JobForecastPanel key={selectedJob.id}
+        lines={jobBudget.lines} isLoading={jobBudget.isLoading} loadError={jobBudget.error}
+        onClose={() => setForecastJobId(null)} onSave={(patches) => saveJobForecast(selectedJob.id, patches)} />;
+    }
+
     if (['financials', 'billing'].includes(activeTab)) {
       const approvedChangeOrderCostByBudgetLineId = jobChangeOrderPostings.rows.reduce((map, posting) => {
         if (!posting.job_budget_line_id) return map;
@@ -4998,6 +5053,39 @@ export function JobsWorkspace({ permissions }) {
       const approvedChangeOrderCostByProjectDivisionId = new Map();
       const budgetLineChangeOrderAmount = (row) => approvedChangeOrderCostByBudgetLineId.get(row.id) || 0;
       const budgetLineRevisedBudget = (row) => effectiveCurrentBudget(row, budgetLineChangeOrderAmount(row));
+      if (activeTab === 'financials' && financialsVersionEnabled && !showLegacyFinancials && !isEditingDivisionNames && !showFinancialsWorkspace &&
+          !budgetForm.id && !isAddingBudgetLine && !isBudgetBulkInputOpen && !isBudgetImportOpen && !isBudgetTemplateOpen) {
+        const sources = [jobBudget, jobRevenue, jobChangeOrders, jobChangeOrderPostings];
+        const ready = (source) => source.matchesJob && !source.isLoading && !source.error;
+        return <FinancialsV2 key={selectedJob.id}
+          job={selectedJob}
+          divisions={ready(jobBudget) ? jobBudget.divisions : []}
+          onSovReload={jobRevenue.reload}
+          lines={ready(jobBudget) ? jobBudget.lines.map(row=>({...row,description:financialLineDescription(row),currentBudget:ready(jobChangeOrderPostings)?budgetLineRevisedBudget(row):null})) : null}
+          sov={ready(jobRevenue) ? jobRevenue.lines : null}
+          orders={ready(jobChangeOrders) ? jobChangeOrders.rows : null}
+          postings={ready(jobChangeOrderPostings) ? jobChangeOrderPostings.rows : null}
+          waiting={sources.some(source=>!source.matchesJob || source.isLoading)}
+          issues={sources.some(source=>Boolean(source.error))}
+          canManage={canApproveSelectedBudget}
+          canSeeProtected={canViewProtectedProjectFinancials}
+          onDirty={setV2FinancialsDirty}
+          onSaveBudget={patches=>saveJobForecast(selectedJob.id,patches)}
+          onLegacy={()=>setLegacyFinancialsJobId(selectedJob.id)}
+          onBilling={signedAmount=>guardPermit(()=>{setV2BillingContext({jobId:selectedJob.id,signedAmount});setActiveTab('billing');})}
+          onQuick={()=>setForecastJobId(selectedJob.id)}
+          onOpenChange={row=>guardPermit(()=>{setApprovedAdjustmentJob(row?selectedJob.id:null);if(row)setChangeOrderWorkspaceOrder(row);setActiveTab('change_orders');})}
+          onViewEstimate={()=>guardPermit(()=>setActiveTab('details'))}
+        />;
+      }
+      if (activeTab === 'financials' && showFinancialsWorkspace) {
+        return <FinancialsPreview key={selectedJob.id}
+          title={[selectedJob.job_number, selectedJob.name || selectedJob.job_name].filter(Boolean).join(' · ')}
+          lines={jobBudget.lines.map(row => ({ ...row, currentBudget: budgetLineRevisedBudget(row), description: financialLineDescription(row) }))}
+          isLoading={jobBudget.isLoading} loadError={jobBudget.error}
+          onClose={() => setFinancialsWorkspaceJobId(null)}
+          onSave={(patches) => saveJobForecast(selectedJob.id, patches)} />;
+      }
       const manualChangeTotal = sumField(jobBudget.lines, 'budget_change_amount');
       const approvedChangeOrderTotal = [...approvedChangeOrderCostByBudgetLineId.values()]
         .reduce((total, amount) => total + amount, 0);
@@ -5014,6 +5102,19 @@ export function JobsWorkspace({ permissions }) {
       const revisedRevenueTotal = jobRevenue.lines.reduce((total, line) => total + revisedRevenue(line), 0);
       const billedRevenueTotal = sumField(jobRevenue.lines, 'billed_to_date_amount');
       const remainingBillingTotal = revisedRevenueTotal - billedRevenueTotal;
+      const showFinancialsLanding = import.meta.env.VITE_APP_ENV === 'staging' && activeTab === 'financials' && !isEditingDivisionNames;
+      const summaryReady = source => source.matchesJob && !source.isLoading && !source.error;
+      const landingOrders = summaryReady(jobChangeOrders) ? jobChangeOrders.rows : null;
+      const landingSov = summaryReady(jobRevenue) ? jobRevenue.lines : null;
+      const landingBudget = summaryReady(jobBudget) && summaryReady(jobChangeOrderPostings) && jobBudget.lines.length > 0;
+      const executionLines = landingBudget ? jobBudget.lines.filter(row => row.category !== 'ohp_fee') : [];
+      const executionBudget = executionLines.length ? executionLines.reduce((total, row) => total + effectiveCurrentBudget(row), 0) : null;
+      const executionActual = executionLines.length ? sumField(executionLines, 'actual_cost_amount') : null;
+      const explicitForecast = executionLines.some(row => Number(row.forecast_final_amount) !== 0 && Number.isFinite(Number(row.forecast_final_amount)));
+      const contractSummary = showFinancialsLanding ? financialContractSummary({
+        // Current job schema has no confirmed-original-contract field. Do not substitute SOV, cost or estimate.
+        original: null, changeOrders: landingOrders, sovLines: landingSov,
+      }) : null;
       const estimatedProfit = jobBudget.lines
         .filter((line) => line.category === 'ohp_fee')
         .reduce((total, line) => total + budgetLineRevisedBudget(line), 0);
@@ -5257,9 +5358,10 @@ export function JobsWorkspace({ permissions }) {
       if (activeTab === 'billing') {
         return (
           <>
+            {isV2Billing && <div className="job-financials-quick-actions"><button type="button" className="secondary-button" onClick={()=>{setLegacyFinancialsJobId(null);setV2BillingContext(null);setActiveTab('financials');}}>Back to Financials V2</button></div>}
             <div className="summary-grid summary-grid--compact">
               <SummaryCard label="Scheduled Value" value={formatMoney(scheduledRevenueTotal)} detail={`${jobRevenue.lines.length} active SOV line${jobRevenue.lines.length === 1 ? '' : 's'}`} />
-              <SummaryCard label="Revised Contract" value={formatMoney(revisedRevenueTotal)} detail="Scheduled value plus approved changes" />
+              <SummaryCard label={isV2Billing ? "Revised SOV allocation" : "Revised Contract"} value={formatMoney(revisedRevenueTotal)} detail={isV2Billing ? "Scheduled value plus adjustments allocated to SOV" : "Scheduled value plus approved changes"} />
               <SummaryCard label="Billed to Date" value={formatMoney(billedRevenueTotal)} detail="Revenue billed through current applications" />
               <SummaryCard label="Remaining to Bill" value={formatMoney(remainingBillingTotal)} detail="Revised contract less billed revenue" tone={remainingBillingTotal < 0 ? 'warn' : 'good'} />
               {canViewProtectedProjectFinancials ? <SummaryCard label="Estimated Profit" value={formatMoney(estimatedProfit)} detail="OH&P / Fee financial lines" tone={estimatedProfit > 0 ? 'good' : 'default'} /> : null}
@@ -5272,8 +5374,8 @@ export function JobsWorkspace({ permissions }) {
                 description={`${formatMoney(scheduledRevenueTotal)} scheduled value across ${jobRevenue.lines.length} active SOV line${jobRevenue.lines.length === 1 ? '' : 's'}.`}
                 actions={null}
               />
-              <SovBuilder jobId={selectedJob.id} department={selectedJob.division} feePresentationMode={selectedJob.billing_fee_presentation || 'distributed'} canManage={canApproveSelectedBudget} canAddLine={canProposeSelectedBudget} activeLines={jobRevenue.lines} defaultContractAmount={originalFinancialTotal} onAddLine={startRevenueAdd} onComplete={jobRevenue.reload} />
-              <BillingActions jobId={selectedJob.id} canManage={canApproveSelectedBudget} canCorrect={permissions.canDeveloperDataCorrection === true} onComplete={jobRevenue.reload} />
+              <SovBuilder jobId={selectedJob.id} department={selectedJob.division} feePresentationMode={selectedJob.billing_fee_presentation || 'distributed'} canManage={canApproveSelectedBudget} canAddLine={canProposeSelectedBudget} activeLines={jobRevenue.lines} defaultContractAmount={isV2Billing ? v2BillingContext.signedAmount : originalFinancialTotal} onAddLine={startRevenueAdd} onComplete={jobRevenue.reload} />
+              <BillingActions reconcileBeforeRecord={isV2Billing} jobId={selectedJob.id} canManage={canApproveSelectedBudget} canCorrect={permissions.canDeveloperDataCorrection === true} onComplete={jobRevenue.reload} />
               {revenueGroups.length > 1 ? <div className="job-financials-quick-actions"><button type="button" className="secondary-button" onClick={() => setCollapsedRevenueDivisions(Object.fromEntries(revenueGroups.map(([key]) => [key, false])))}>Expand All</button><button type="button" className="secondary-button" onClick={() => setCollapsedRevenueDivisions(Object.fromEntries(revenueGroups.map(([key]) => [key, true])))}>Collapse All</button></div> : null}
               {revenueGroups.map(([division, group]) => {
                 const isCollapsed = collapsedRevenueDivisions[division] !== false;
@@ -5296,10 +5398,25 @@ export function JobsWorkspace({ permissions }) {
 
       return (
         <>
+          {showLegacyFinancials && !isEditingDivisionNames && <header className="fin2-heading"><div><span className="eyebrow">Jobs / Financials</span><h2>Legacy Financials</h2><p>The previous workspace. Both versions use the same saved job records.</p></div><button type="button" className="secondary-button" disabled={hasActiveEdit} onClick={()=>setLegacyFinancialsJobId(null)}>Back to Financials V2</button></header>}
           {budgetForm.error || budgetForm.success ? <div ref={budgetFeedbackRef} tabIndex={-1} role={budgetForm.error ? 'alert' : 'status'}>
             <StatePanel tone={budgetForm.error ? 'danger' : 'success'} title={budgetForm.error ? 'Financial line not saved' : 'Financial line saved'} description={budgetForm.error ? budgetForm.error.message : budgetForm.success} compact />
           </div> : null}
-          <div className="summary-grid summary-grid--compact">
+          {showFinancialsLanding ? <FinancialsLanding
+            contract={contractSummary}
+            budget={{ detailed: landingBudget && canViewProtectedProjectFinancials ? financialRevisedTotal : null, execution: executionBudget, actual: executionActual, remaining: executionBudget == null ? null : signedBudgetBalance(executionBudget, executionActual) }}
+            billing={{ billed: landingSov?.length ? billedRevenueTotal : null }}
+            forecasting={{ completion: explicitForecast ? sumField(executionLines, 'forecast_final_amount') : null }}
+            loading={[jobBudget, jobRevenue, jobChangeOrders, jobChangeOrderPostings].some(source => !source.matchesJob || source.isLoading)}
+            hasIssues={Boolean(jobBudget.error || jobRevenue.error || jobChangeOrders.error || jobChangeOrderPostings.error || (landingOrders && contractSummary.approved == null))}
+            canViewDetailed={canViewProtectedProjectFinancials}
+            navigationBlocked={hasActiveEdit}
+            onDetails={() => { const details = document.getElementById('job-financial-detail'); details?.focus({ preventScroll: true }); details?.scrollIntoView({ block: 'start' }); }}
+            onBilling={() => guardPermit(() => { if (!hasActiveEdit) setActiveTab('billing'); })}
+            onChangeOrders={() => guardPermit(() => { if (!hasActiveEdit) { setApprovedAdjustmentJob(selectedJob.id); setActiveTab('change_orders'); } })}
+            onForecast={canApproveSelectedBudget && !hasActiveEdit && landingBudget ? () => setFinancialsWorkspaceJobId(selectedJob.id) : null}
+            onQuickForecast={() => setForecastJobId(selectedJob.id)}
+          /> : <div className="summary-grid summary-grid--compact">
             <SummaryCard label="Current Budget" value={formatMoney(financialRevisedTotal)} detail={`${formatMoney(changeTotal)} in changes; ${budgetOverrideCount} manual overrides`} />
             <SummaryCard label="Actual Costs" value={formatMoney(actualTotal)} detail="Costs posted to date" />
             <SummaryCard label="Remaining Budget" value={formatMoney(remainingBudgetTotal)} detail="Current budget minus actual costs" tone={remainingBudgetTotal < 0 ? 'danger' : remainingBudgetTotal > 0 ? 'good' : 'default'} />
@@ -5308,8 +5425,9 @@ export function JobsWorkspace({ permissions }) {
             <SummaryCard label="Forecasted Remaining Budget" value={formatMoney(forecastedRemainingBudgetTotal)} detail="Current budget minus completion forecast" tone={forecastedRemainingBudgetTotal < 0 ? 'warn' : forecastedRemainingBudgetTotal > 0 ? 'good' : 'default'} />
             {canViewProtectedProjectFinancials ? <SummaryCard label="Estimated Profit" value={formatMoney(estimatedProfit)} detail="OH&P / Fee financial lines" tone={estimatedProfit > 0 ? 'good' : 'default'} /> : null}
             {canViewProtectedProjectFinancials ? <SummaryCard label="Projected Gross Profit" value={formatMoney(projectedGrossProfit)} detail={projectedMargin == null ? 'Add SOV revenue lines' : `${formatPercent(projectedMargin)} projected margin`} tone={projectedGrossProfit < 0 ? 'warn' : 'good'} /> : null}
-          </div>
+          </div>}
 
+          <div id="job-financial-detail" tabIndex={-1} />
           <Toolbar
             eyebrow="Cost Control"
             title="Budget and cost forecast"
@@ -5320,6 +5438,8 @@ export function JobsWorkspace({ permissions }) {
           <JobFinancialProposalQueue jobId={selectedJob.id} enabled={canApproveSelectedBudget} onApplied={() => { jobBudget.reload(); jobRevenue.reload(); }} />
           {canProposeSelectedBudget ? (
             <div className="job-financials-quick-actions">
+              {import.meta.env.VITE_APP_ENV === 'staging' && canApproveSelectedBudget ? <button type="button" className="primary-button" disabled={hasActiveEdit || jobBudget.isLoading || Boolean(jobBudget.error)} onClick={() => setFinancialsWorkspaceJobId(selectedJob.id)}>Open Financials Workspace</button> : null}
+              {canApproveSelectedBudget ? <button type="button" className={import.meta.env.VITE_APP_ENV === 'staging' ? 'secondary-button' : 'primary-button'} disabled={hasActiveEdit || jobBudget.isLoading || Boolean(jobBudget.error)} onClick={() => setForecastJobId(selectedJob.id)}>Open Forecast</button> : null}
               {canApproveSelectedBudget ? <button type="button" className="primary-button" onClick={() => setIsBudgetTemplateOpen(true)}>Build from Template</button> : null}
               <button type="button" className="secondary-button" disabled={isAddingBudgetLine || budgetForm.isSaving || Boolean(budgetForm.id)} aria-expanded={isBudgetDivisionPickerOpen} onClick={() => setIsBudgetDivisionPickerOpen((current) => !current)}>Add Financial Line</button>
               {canApproveSelectedBudget ? <button type="button" className="secondary-button" onClick={() => setIsBudgetBulkInputOpen((current) => !current)}>{isBudgetBulkInputOpen ? 'Close Bulk Input' : 'Bulk Input'}</button> : null}
@@ -6113,7 +6233,7 @@ export function JobsWorkspace({ permissions }) {
             ) : mode === 'create' || mode === 'edit' ? (
               <button type="button" className="secondary-button" onClick={returnToJobList} disabled={jobForm.isSaving}>Back to Jobs</button>
             ) : selectedJob ? (
-              <button type="button" className="secondary-button" onClick={returnToJobList}>Back to Jobs</button>
+              <button type="button" className="secondary-button" disabled={showForecast||v2FinancialsDirty} onClick={returnToJobList}>Back to Jobs</button>
             ) : (
               <>
                 <button type="button" className="secondary-button workspace-toggle" onClick={() => setIsPrimaryOpen(true)}>Page Menu</button>
@@ -6414,7 +6534,7 @@ export function JobsWorkspace({ permissions }) {
                   ] : []}
                   actions={selectedJob && (canManageSelectedJob||canEditDivisionNames) ? (
                     <>
-                      <button type="button" className="secondary-button" onClick={returnToJobList}>Back to Jobs</button>
+                      <button type="button" className="secondary-button" disabled={showForecast||v2FinancialsDirty} onClick={returnToJobList}>Back to Jobs</button>
                       {canManageSelectedJob && activeTab === 'buyout' ? <button type="button" className="primary-button" onClick={startBuyoutCreate}><Plus aria-hidden="true" /> Add Buyout</button> : null}
                       <RecordEditMenu key={`${selectedJob.id}:${activeTab}`} triggerRef={jobEditTriggerRef} menuLabel="Job edit options" disabled={Boolean(jobAction.action)||divisionNameEditor.open} options={[
                         ...(canManageSelectedJob?[{key:'details',label:'Job Details',disabled:hasActiveEdit,onSelect:()=>guardPermit(startJobEdit)}]:[]),
@@ -6438,9 +6558,9 @@ export function JobsWorkspace({ permissions }) {
                   <button type="button" className="primary-button" onClick={finishDivisionNameEdit} disabled={divisionNameEditor.open||hasActiveEdit}>Done</button>
                 </section>:null}
                 <WorkspaceTabs
-                  tabs={visibleTabs}
+                  tabs={showForecast||v2FinancialsDirty ? visibleTabs.map((tab) => ({ ...tab, disabled: true, description: 'Close the financial workspace to change sections.' })) : visibleTabs}
                   activeKey={activeTab}
-                  onChange={next=>guardPermit(()=>{setPermitPanelState({dirty:false,busy:false});setActiveTab(next);})}
+                  onChange={next=>{if (!showForecast&&!v2FinancialsDirty) guardPermit(()=>{setV2BillingContext(null);setPermitPanelState({dirty:false,busy:false});setApprovedAdjustmentJob(null);setActiveTab(next);});}}
                   ariaLabel="Job detail sections"
                 />
                 {selectedJob && activeTab === 'overview' ? <JobResponsibilities jobId={selectedJob.id} canManage={canManageSelectedJob && ['Manager', 'Director', 'Developer'].includes(permissions.role)} /> : null}
