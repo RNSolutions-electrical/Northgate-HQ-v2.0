@@ -22,6 +22,16 @@ export function estimatesSectionFromLocation(pathname, search, permissions, navi
   return available.some(({ key }) => key === 'official') ? 'official' : 'personal';
 }
 
-export function estimatesSectionUrl(sectionKey) {
-  return sectionKey === 'assemblies' ? '/estimates/assemblies' : `/estimates?view=${encodeURIComponent(sectionKey)}`;
+export function estimatesSectionUrl(sectionKey, division) {
+  if (sectionKey === 'assemblies') return '/estimates/assemblies';
+  const params = new URLSearchParams({ view: sectionKey });
+  if (division) params.set('division', division);
+  return `/estimates?${params}`;
+}
+
+export function estimateRecordUrl(id, personal, division) {
+  const params = new URLSearchParams();
+  if (personal) params.set('view', 'personal');
+  if (division) params.set('division', division);
+  return `/estimates/${encodeURIComponent(id)}${params.size ? `?${params}` : ''}`;
 }

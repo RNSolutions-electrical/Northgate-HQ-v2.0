@@ -1,0 +1,29 @@
+# Staging navigation pilot
+
+This is a routing and folder-map change, not a rebuild or a data migration.
+
+| URL | Where to find it |
+| --- | --- |
+| `/estimates`, `/estimates/workbench`, `/estimates/assemblies` | `src/App.jsx` → `src/modules/estimates/workbench/WorkbenchRoute.jsx` |
+| `/estimates/:estimateId` | Same workbench, with an ID from the accessible directory. Division and personal directory are URL query parameters. |
+| `/jobs/:jobId` and `/jobs/:jobId/financials` | `src/modules/jobs/jobsNavigation.js` and `JobsWorkspace.jsx`; Financials V2 is in `FinancialsV2.jsx`. |
+| App-wide history and auth | `src/main.jsx`, `src/App.jsx`; Netlify serves the app shell on a deep link. |
+
+Estimate and job IDs are different. A linked estimate can open its associated
+job; financials live with the job. Review-queue records, service-call
+sub-workspaces, and modal editors are not newly addressable in this pilot.
+API permissions and database writes are unchanged. Unknown or unauthorized
+records stay unavailable. The file layout does not require a new router or
+a move of shared components every time a page is added.
+
+Acceptance: use a safe existing staging estimate and job. From Jobs, open
+the job then Financials; Back returns to its overview, and Forward reopens
+Financials. For each record, copy/refresh its URL, then open it signed out,
+sign in with an authorized account and verify return. Try unauthorized and
+unknown IDs without exposing a record. Verify an unsaved estimate survives a
+canceled Back. Check the existing workbench and assemblies links.
+
+Next candidates, not included: the review queue still relies on local
+selection and hidden history state; service calls have their own directory
+and nested state; JobsWorkspace is a large file that could move one screen
+at a time into feature folders. The CPU incident and connector are separate.

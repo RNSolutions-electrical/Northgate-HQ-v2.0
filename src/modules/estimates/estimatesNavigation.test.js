@@ -19,3 +19,11 @@ test('Estimating routes select the matching rail destination', () => {
   assert.equal(estimatesSectionUrl('review'), '/estimates?view=review');
   assert.equal(estimatesSectionUrl('assemblies'), '/estimates/assemblies');
 });
+
+test('saved estimates receive distinct links scoped to their directory', async () => {
+  const { estimateRecordUrl } = await import('./estimatesNavigation.js');
+  const id = '00112233-4455-6677-8899-aabbccddeeff';
+  assert.equal(estimateRecordUrl(id, false, 'Electrical'), `/estimates/${id}?division=Electrical`);
+  assert.equal(estimateRecordUrl(id, true, 'Electrical'), `/estimates/${id}?view=personal&division=Electrical`);
+  assert.equal(estimatesSectionUrl('official', 'Electrical'), '/estimates?view=official&division=Electrical');
+});
