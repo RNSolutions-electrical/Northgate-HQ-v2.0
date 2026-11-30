@@ -41,6 +41,7 @@ export function FinancialsV2({job,lines,divisions,sov,orders,postings,waiting,is
   const [scope,setScope]=useState('');
   const [coDivision,setCoDivision]=useState('');
   const [reports,setReports]=useState(REPORTS.map(([key])=>key));
+  const [pdfExport,setPdfExport]=useState({busy:false,error:''});
   const [busy,setBusy]=useState(false);
   const locked=useRef(false);
   const [notice,setNotice]=useState(null);
@@ -161,11 +162,22 @@ export function FinancialsV2({job,lines,divisions,sov,orders,postings,waiting,is
     revenue:revPlan.map(r=>({month:r.record_key,...r.payload})),
     totals:{budget,actual,covered,final:covered?sum(forecastRows,r=>r.final):null}};
   const reportData=selectedSnapshot?.payload??preview;
-  function download() {
-    if(!selectedSnapshot&&(waiting||issues||Object.keys(invalid).length))return;
-    const url=URL.createObjectURL(new Blob(['\ufeff',buildForecastCsv(reportData,reports)],{type:'text/csv;charset=utf-8'}));
-    const a=document.createElement('a');a.href=url;a.download=`HQ-Financials-${String(job.job_number||'Job').replace(/[^a-z0-9_-]/gi,'-')}-${reportData.asOf}.csv`;
-    a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const canExport=reports.length>0 && (selectedSnapshot || !(recordState.loading||recordState.error||waiting||issues||!asOf||cutoff>asOf||Object.keys(invalid).length));
+  async function download(format) {
+    if(!canExport || pdfExport.busy)return;
+    setPdfExport({busy:format==='pdf',error:''});
+    try {
+      const contents=format==='pdf'
+        ? [await (await import('./forecastPdf.js')).buildForecastPdf(reportData,reports)]
+        : ['\ufeff',buildForecastCsv(reportData,reports)];
+      const type=format==='pdf'?'application/pdf':'text/csv;charset=utf-8';
+      const url=URL.createObjectURL(new Blob(contents,{type}));
+      const a=document.createElement('a');a.href=url;a.download=`HQ-Financials-${String(job.job_number||'Job').replace(/[^a-z0-9_-]/gi,'-')}-${reportData.asOf}.${format}`;
+      try { a.click(); } finally { setTimeout(()=>URL.revokeObjectURL(url),1000); }
+      if(format==='pdf')setPdfExport({busy:false,error:''});
+    } catch {
+      setPdfExport({busy:false,error:`Could not download the forecast ${format.toUpperCase()}. Try again.`});
+    }
   }
   const selectedCost=costs.find(r=>r.id===source);
   const forecastEntry=selectedCost?(forecast[selectedCost.id]?.input??emptyPreview(selectedCost)):null;
@@ -426,7 +438,11 @@ export function FinancialsV2({job,lines,divisions,sov,orders,postings,waiting,is
         <div className="fin2-form">
           <label className="fin2-field"><span>Report source</span><select value={scope} onChange={e=>setScope(e.target.value)}><option value="">Live / draft preview</option>{snapshots.map(r=><option key={r.id} value={r.record_key}>{r.record_key} finalized</option>)}</select></label>
           {REPORTS.map(([key,label])=><label key={key}><input type="checkbox" checked={reports.includes(key)} onChange={e=>setReports(s=>e.target.checked?[...s,key]:s.filter(r=>r!==key))}/> {label}</label>)}
-          <Button primary disabled={!reports.length||(!selectedSnapshot&&(recordState.loading||recordState.error||waiting||Boolean(issues)||!asOf||cutoff>asOf||Boolean(Object.keys(invalid).length)))} onClick={download}>Download selected reports (CSV)</Button>
+          <div className="fin2-actions">
+            <Button primary disabled={!canExport||pdfExport.busy} onClick={()=>download('csv')}>Download selected reports (CSV)</Button>
+            <Button disabled={!canExport||pdfExport.busy} onClick={()=>download('pdf')}>{pdfExport.busy?'Preparing PDF…':'Download selected reports (PDF)'}</Button>
+          </div>
+          {pdfExport.error&&<p role="alert">{pdfExport.error}</p>}
         </div>
       </Panel>}
     </>}
