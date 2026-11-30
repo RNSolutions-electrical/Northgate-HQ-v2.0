@@ -34,3 +34,20 @@ export function originalFromArchive(buffer,index,name){
  }
  throw Error('The archived original drawing is unavailable.');
 }
+export function drawingCountCsv({marks,work,files,packageDate,estimateVersion,basisSave}){
+ const csv=value=>{
+  let s=String(value??'');
+  if(/^[\s]*[=+@-]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;
+  return '"'+s.replaceAll('"','""')+'"';
+ };
+ const rows=[['Work item','Drawing file','Sheet number','Sheet title','PDF page','Sheet count','Drawing count','Carried quantity','Package date','Estimate version','Basis saved state']];
+ for(const item of work){
+  const total=marks.filter(m=>m.item===item.id&&m.kind==='marker').length;
+  if(!total)continue;
+  files.forEach((f,file)=>f.sheets.forEach((s,i)=>{
+   const n=countsFor(marks,item.id,file,i+1).page;
+   if(n)rows.push([item.name,f.name,s.number,s.title,i+1,n,total,item.qty,packageDate,estimateVersion,basisSave]);
+  }));
+ }
+ return '\ufeff'+rows.map(row=>row.map(csv).join(',')).join('\r\n')+'\r\n';
+}

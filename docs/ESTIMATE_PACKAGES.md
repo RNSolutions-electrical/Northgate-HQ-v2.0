@@ -39,3 +39,14 @@ quantity. Applying a nonzero count explicitly saves the quantity on only the
 selected Default-estimator work item; no completion status changes. Keep
 drawings and marked areas private; neither ZIP includes marks. Registered plan
 overlays are planned separately, not part of this pilot.
+
+The Default-estimator work list shows Drawing count and Carried quantity
+together after marks are saved. This summary uses the most recently saved
+coverage layer for the displayed estimate and labels its drawing-basis date and
+saved state. It never adds counts across alternative packages. Only carried
+quantity drives pricing.
+
+The internal count summary CSV in the viewer records count by sheet, total
+markers by work item, current carried quantity, and the drawing basis. Save
+markers first. The report is separate from frozen ZIPs and is never included in
+the customer download.

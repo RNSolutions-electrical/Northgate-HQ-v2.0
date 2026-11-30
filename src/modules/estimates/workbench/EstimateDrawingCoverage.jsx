@@ -1,5 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {COVERAGE_COLORS,countsFor,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
+import {COVERAGE_COLORS,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
 const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices']];
 const read = r=>{if(r.error)throw Error(r.error.message);return r.data;};
 const startView={x:0,y:0,scale:1};
@@ -12,7 +12,7 @@ function overlay(mark){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,onBack,onApplyCount,onDirty}){
+export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,onBack,onApplyCount,onDirty,onSaved}){
  const work=useMemo(()=>estimate.document.entries.flatMap(e=>e.items),[estimate]);
  const [item,setItem]=useState(work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState('pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [doc,setDoc]=useState(null),[dims,setDims]=useState(null),[marks,setMarks]=useState([]),[working,setWorking]=useState(null);
@@ -124,10 +124,16 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   if(marks.length>=1500){setError('This package has reached 1,500 marks.');return;}
   change([...marks,{id:crypto.randomUUID(),item,file,page,kind,points,color}]);
  }
+ function exportCounts(){
+  const data=drawingCountCsv({marks,work,files:entry.files,packageDate:entry.package_date,estimateVersion:entry.estimate_version,basisSave:entry.save_revision});
+  const url=URL.createObjectURL(new Blob([data],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');
+  a.href=url;a.download='Internal-takeoff-counts-'+entry.package_date+'.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }
  async function save(){
   const db=await client();
   const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:marks}));
-  setRevision(v);setDirty(false);
+  setRevision(v);setDirty(false);onSaved?.();
  }
  async function op(fn){
   setError('');setBusy(true);
@@ -155,13 +161,14 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
    </div>
   </div>
   <div className="coverage-toolbar">
-   <p aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · Estimate quantity: {active?.qty??'—'}</p>
+   <p aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · Carried quantity: {active?.qty??'—'}</p>
    <button type="button" disabled={!mutable||!localMarks.length} onClick={()=>change(marks.filter(m=>m.id!==localMarks.at(-1).id))}>Undo last mark on sheet</button>
    <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>change(marks.filter(m=>m.id!==e.target.value))}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{i+1}. {m.kind} ({Math.round(m.points[0][0]*100)}%, {Math.round(m.points[0][1]*100)}%)</option>)}</select></label>
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
    <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total);})}>Apply {counts.total} to estimate quantity</button>
   </div>
   <p>Marks are internal. They do not set the work item’s completion status or appear in either ZIP.</p>
+  <div><button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download internal count summary CSV</button></div>
   {error&&<p role="alert">{error}</p>}{status&&<p role="status">{status}</p>}
  </section>;
 }

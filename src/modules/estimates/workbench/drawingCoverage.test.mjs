@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizedPoint,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive} from './drawingCoverage.mjs';
+import {normalizedPoint,drawingCountCsv,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive} from './drawingCoverage.mjs';
 import {zipFiles} from './estimatePackage.mjs';
 
 test('a tap counts once, never a drag, pinch or non-count gesture',()=>{
@@ -30,4 +30,11 @@ test('viewer reads the exact original rather than the stamped derivative',async(
  const bytes=Uint8Array.of(9,3,7),archive=await zipFiles([{name:'Stamped drawings/01 - Plan.pdf',bytes:Uint8Array.of(6)},{name:'Original drawings/01 - Plan.pdf',bytes}]).arrayBuffer();
  assert.deepEqual(originalFromArchive(archive,0,'Plan.pdf'),bytes);
  assert.throws(()=>originalFromArchive(archive,1,'Plan.pdf'),/unavailable/);
+});
+
+test('internal count summary groups by sheet and separates measured and carried quantities',()=>{
+ const marks=[{item:'r1',kind:'marker',file:0,page:1},{item:'r1',kind:'marker',file:0,page:2},{item:'r1',kind:'rectangle',file:0,page:1}];
+ const csv=drawingCountCsv({marks,work:[{id:'r1',name:'=Receptacles',qty:9}],files:[{name:'Plan.pdf',sheets:[{number:'E001'},{number:'E002'}]}],packageDate:'2026-11-30',estimateVersion:2,basisSave:7});
+ assert.match(csv,/"'\=Receptacles","Plan.pdf","E001","","1","1","2","9"/);
+ assert.match(csv,/"'\=Receptacles","Plan.pdf","E002","","2","1","2","9"/);
 });
