@@ -7,6 +7,7 @@ This is a routing and folder-map change, not a rebuild or a data migration.
 | `/estimates`, `/estimates/workbench`, `/estimates/assemblies` | `src/App.jsx` → `src/modules/estimates/workbench/WorkbenchRoute.jsx` |
 | `/estimates/:estimateId` | Same workbench, with an ID from the accessible directory. Division and personal directory are URL query parameters. |
 | `/jobs/:jobNumber` and `/jobs/:jobNumber/financials` | `src/modules/jobs/jobsNavigation.js` and `JobsWorkspace.jsx`; Financials V2 is in `FinancialsV2.jsx`. |
+| `/jobs/:jobNumber/financials/:section` | Financials V2: `overview`, `detailed-budget`, `sales-budget`, `execution-budget`, `sov-billing`, `change-orders`, `forecasts`, `history`. The bare Financials link still opens Overview. Legacy Financials remains a separate view opened from Financials V2. |
 | App-wide history and auth | `src/main.jsx`, `src/App.jsx`; Netlify serves the app shell on a deep link. |
 
 Estimate and job IDs are different. A linked estimate can open its associated
@@ -18,7 +19,7 @@ a move of shared components every time a page is added.
 
 Acceptance: use a safe existing staging estimate and job. From Jobs, open
 the job then Financials; Back returns to its overview, and Forward reopens
-Financials. For each record, copy/refresh its URL, then open it signed out,
+Financials. Switch Financials V2 sections, verify Back and Forward restore the correct section, and refresh a copied section link. Verify a canceled section switch leaves unsaved edits untouched. For each record, copy/refresh its URL, then open it signed out,
 sign in with an authorized account and verify return. Try unauthorized and
 unknown IDs without exposing a record. Verify an unsaved estimate survives a
 canceled Back. Check the existing workbench and assemblies links.

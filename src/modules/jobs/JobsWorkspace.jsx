@@ -2228,6 +2228,7 @@ export function JobsWorkspace({ permissions }) {
   const [permitPanelState,setPermitPanelState]=useState({dirty:false,busy:false});
   const [leavePermit,setLeavePermit]=useState(null);
   const permitNavigationApproved=useRef(false);
+  const financialSectionNavigationApproved=useRef(null);
   const guardPermit=action=>{if(permitPanelState.busy)return;if(activeTab==='permits'&&permitPanelState.dirty)setLeavePermit(()=>action);else action();};
   const [localJobId, setLocalJobId] = useState('');
   const selectedJobId = recordRoute ? resolveJobRecordId(recordRoute, directory.jobs) : localJobId;
@@ -2270,7 +2271,7 @@ export function JobsWorkspace({ permissions }) {
   const [isBudgetTemplateOpen, setIsBudgetTemplateOpen] = useState(false);
   const [isBudgetBulkInputOpen, setIsBudgetBulkInputOpen] = useState(false);
   const [forecastJobId, setForecastJobId] = useState(null);
-  const [legacyFinancialsJobId, setLegacyFinancialsJobId] = useState(null);
+  const [legacyFinancialsLocation, setLegacyFinancialsLocation] = useState(null);
   const [v2BillingContext, setV2BillingContext] = useState(null);
   const [v2FinancialsDirty,setV2FinancialsDirty] = useState(false);
   const [financialsWorkspaceJobId, setFinancialsWorkspaceJobId] = useState(null);
@@ -2351,8 +2352,8 @@ export function JobsWorkspace({ permissions }) {
   useEffect(() => {
     if (!recordRoute?.id || !recordRoute.tab || !selectedJob || directory.isLoading || directory.error) return;
     const key = jobRouteKey(selectedJob, jobs);
-    if (key && key !== recordRoute.id) navigate(jobRecordUrl(key, recordRoute.tab), { replace: true, state: location.state });
-  }, [directory.isLoading, directory.error, jobs, location.state, navigate, recordRoute?.id, recordRoute?.tab, selectedJob]);
+    if (key && key !== recordRoute.id) navigate(jobRecordUrl(key, recordRoute.tab, recordRoute.financialSection), { replace: true, state: location.state });
+  }, [directory.isLoading, directory.error, jobs, location.state, navigate, recordRoute?.id, recordRoute?.tab, recordRoute?.financialSection, selectedJob]);
   const isDirectoryMode = !selectedJob && mode === 'browse';
   const isFocusedWorkspace = Boolean(selectedJob) || mode === 'create' || mode === 'edit' || Boolean(buyoutWorkspaceMode);
   useEffect(() => {
@@ -2380,14 +2381,15 @@ export function JobsWorkspace({ permissions }) {
   const canEditDivisionNames=canProposeSelectedBudget && selectedJob?.job_type!=='service_call';
   const isEditingDivisionNames=Boolean(selectedJob && divisionNameEditJobId===selectedJob.id && activeTab==='financials' && mode==='browse' && canEditDivisionNames);
   const financialsVersionEnabled = import.meta.env.VITE_APP_ENV === 'staging' && canViewFinancials && permissions.permissionSource === 'server';
-  const showLegacyFinancials = financialsVersionEnabled && legacyFinancialsJobId === selectedJob?.id;
+  const showLegacyFinancials = financialsVersionEnabled && legacyFinancialsLocation === location.key;
   const isV2Billing = financialsVersionEnabled && v2BillingContext != null && v2BillingContext.jobId === selectedJob?.id;
-  useEffect(() => {setLegacyFinancialsJobId(null);setV2BillingContext(null);},[selectedJob?.id]);
+  useEffect(() => {setLegacyFinancialsLocation(null);},[location.key,selectedJob?.id]);
+  useEffect(() => {setV2BillingContext(null);},[selectedJob?.id]);
   const showFinancialsWorkspace = import.meta.env.VITE_APP_ENV === 'staging' && financialsWorkspaceJobId === selectedJob?.id && canViewFinancials && canApproveSelectedBudget;
   const showForecast = (forecastJobId === selectedJob?.id && canApproveSelectedBudget) || showFinancialsWorkspace;
   const blocker=useBlocker(({currentLocation,nextLocation})=>{
     if(currentLocation.pathname===nextLocation.pathname&&currentLocation.search===nextLocation.search)return false;
-    if(showForecast||v2FinancialsDirty||jobForm.isSaving||permitPanelState.busy
+    if(showForecast||(v2FinancialsDirty&&financialSectionNavigationApproved.current!==nextLocation.pathname)||jobForm.isSaving||permitPanelState.busy
       ||budgetForm.isSaving||revenueForm.isSaving||scheduleForm.isSaving||buyoutForm.isSaving)return true;
     return activeTab==='permits'&&permitPanelState.dirty&&!permitNavigationApproved.current
       &&!window.confirm('Discard permit register edits?');
@@ -2818,7 +2820,7 @@ export function JobsWorkspace({ permissions }) {
       setJobAction({ action: '', error: null, success: `${data?.name || name} updated.` });
       if(recordRoute&&recordRoute.slug&&
          (payload.job_number!==selectedJob.job_number||payload.address_line1!==selectedJob.address_line1)){
-        const url=jobRecordUrl(selectedJob.id,recordRoute.tab);
+        const url=jobRecordUrl(selectedJob.id,recordRoute.tab,recordRoute.financialSection);
         if(url)setCreatedJobNavigation({url,priorDirectory:location.state?.jobsDirectory,replace:true});
       }else if(!recordRoute)setLocalJobId(data?.id || selectedJob.id);
       setActiveView(data?.status || 'active');
@@ -5104,7 +5106,20 @@ export function JobsWorkspace({ permissions }) {
           !budgetForm.id && !isAddingBudgetLine && !isBudgetBulkInputOpen && !isBudgetImportOpen && !isBudgetTemplateOpen) {
         const sources = [jobBudget, jobRevenue, jobChangeOrders, jobChangeOrderPostings];
         const ready = (source) => source.matchesJob && !source.isLoading && !source.error;
+        const sectionUrl = section => jobRecordUrl(jobRouteKey(selectedJob, jobs), 'financials', section);
+        function openFinancialSection(section) {
+          const url = sectionUrl(section);
+          if (!url || url === location.pathname) return;
+          // The V2 view already confirmed discarding in its own click handler.
+          // Browser Back/Forward and all other navigation still go through the blocker.
+          financialSectionNavigationApproved.current = url;
+          try { navigate(url, {state: {jobsDirectory: location.state?.jobsDirectory}}); }
+          finally { financialSectionNavigationApproved.current = null; }
+        }
         return <FinancialsV2 key={selectedJob.id}
+          section={recordRoute ? recordRoute.financialSection || 'overview' : undefined}
+          sectionUrl={recordRoute ? sectionUrl : undefined}
+          onSectionChange={recordRoute ? openFinancialSection : undefined}
           job={selectedJob}
           divisions={ready(jobBudget) ? jobBudget.divisions : []}
           onSovReload={jobRevenue.reload}
@@ -5118,7 +5133,7 @@ export function JobsWorkspace({ permissions }) {
           canSeeProtected={canViewProtectedProjectFinancials}
           onDirty={setV2FinancialsDirty}
           onSaveBudget={patches=>saveJobForecast(selectedJob.id,patches)}
-          onLegacy={()=>setLegacyFinancialsJobId(selectedJob.id)}
+          onLegacy={()=>setLegacyFinancialsLocation(location.key)}
           onBilling={signedAmount=>guardPermit(()=>{setV2BillingContext({jobId:selectedJob.id,signedAmount});setActiveTab('billing');})}
           onQuick={()=>setForecastJobId(selectedJob.id)}
           onOpenChange={row=>guardPermit(()=>{setApprovedAdjustmentJob(row?selectedJob.id:null);if(row)setChangeOrderWorkspaceOrder(row);setActiveTab('change_orders');})}
@@ -5405,7 +5420,7 @@ export function JobsWorkspace({ permissions }) {
       if (activeTab === 'billing') {
         return (
           <>
-            {isV2Billing && <div className="job-financials-quick-actions"><button type="button" className="secondary-button" onClick={()=>{setLegacyFinancialsJobId(null);setV2BillingContext(null);setActiveTab('financials');}}>Back to Financials V2</button></div>}
+            {isV2Billing && <div className="job-financials-quick-actions"><button type="button" className="secondary-button" onClick={()=>{setLegacyFinancialsLocation(null);setV2BillingContext(null);setActiveTab('financials');}}>Back to Financials V2</button></div>}
             <div className="summary-grid summary-grid--compact">
               <SummaryCard label="Scheduled Value" value={formatMoney(scheduledRevenueTotal)} detail={`${jobRevenue.lines.length} active SOV line${jobRevenue.lines.length === 1 ? '' : 's'}`} />
               <SummaryCard label={isV2Billing ? "Revised SOV allocation" : "Revised Contract"} value={formatMoney(revisedRevenueTotal)} detail="Scheduled value plus adjustments allocated to SOV" />
@@ -5445,7 +5460,7 @@ export function JobsWorkspace({ permissions }) {
 
       return (
         <>
-          {showLegacyFinancials && !isEditingDivisionNames && <header className="fin2-heading"><div><span className="eyebrow">Jobs / Financials · Staging</span><h2>Legacy Financials</h2><p>The previous workspace. Both versions use the same saved job records.</p></div><button type="button" className="secondary-button" disabled={hasActiveEdit} onClick={()=>setLegacyFinancialsJobId(null)}>Back to Financials V2</button></header>}
+          {showLegacyFinancials && !isEditingDivisionNames && <header className="fin2-heading"><div><span className="eyebrow">Jobs / Financials · Staging</span><h2>Legacy Financials</h2><p>The previous workspace. Both versions use the same saved job records.</p></div><button type="button" className="secondary-button" disabled={hasActiveEdit} onClick={()=>setLegacyFinancialsLocation(null)}>Back to Financials V2</button></header>}
           {budgetForm.error || budgetForm.success ? <div ref={budgetFeedbackRef} tabIndex={-1} role={budgetForm.error ? 'alert' : 'status'}>
             <StatePanel tone={budgetForm.error ? 'danger' : 'success'} title={budgetForm.error ? 'Financial line not saved' : 'Financial line saved'} description={budgetForm.error ? budgetForm.error.message : budgetForm.success} compact />
           </div> : null}
@@ -6214,7 +6229,7 @@ export function JobsWorkspace({ permissions }) {
     );
   }
 
-  if (location.pathname.replace(/\/$/,'')!=='/jobs' && (!recordRoute || !selectedJob || selectedJob.job_type==='service_call' || !recordRoute.tab || !visibleTabs.some(tab=>tab.key===recordRoute.tab))) {
+  if (location.pathname.replace(/\/$/,'')!=='/jobs' && (!recordRoute || !selectedJob || selectedJob.job_type==='service_call' || !recordRoute.tab || (recordRoute.financialSection && !financialsVersionEnabled) || !visibleTabs.some(tab=>tab.key===recordRoute.tab))) {
     const loading=directory.isLoading;
     return <StatePanel tone={loading?'neutral':'warning'} title={loading?'Loading job…':'Job page unavailable'}
       description={loading?'Checking the job directory.':'This job or section could not be opened with your current access.'}

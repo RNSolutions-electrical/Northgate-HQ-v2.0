@@ -61,3 +61,47 @@ test('address is an editable job-number default, not an override', async () => {
   const collision = { id: '00112233-4455-6677-8899-aabbccddeef0', job_number: '112-N-East-Street' };
   assert.equal(jobRouteKey(job, [job, collision]), id);
 });
+
+test('all eight Financials V2 sections have explicit, round-trippable job URLs', async () => {
+  const { JOB_FINANCIAL_SECTIONS, jobRecordFromPath, jobRecordUrl, resolveJobRecordId } = await import('./jobsNavigation.js');
+  const id = '00112233-4455-6677-8899-aabbccddeeff';
+  const job = { id, job_number: 'Toro-Electrical', job_type: 'project' };
+  const slugs = ['overview', 'detailed-budget', 'sales-budget', 'execution-budget', 'sov-billing', 'change-orders', 'forecasts', 'history'];
+  assert.deepEqual(JOB_FINANCIAL_SECTIONS.map(([, , slug]) => slug), slugs);
+  for (const [key, , slug] of JOB_FINANCIAL_SECTIONS) {
+    const path = '/jobs/toro-electrical/financials/' + slug;
+    assert.equal(jobRecordUrl('toro-electrical', 'financials', key), path);
+    const route = jobRecordFromPath(path + '/');
+    assert.deepEqual(route, { slug: 'toro-electrical', tab: 'financials', financialSection: key });
+    assert.equal(resolveJobRecordId(route, [job]), id);
+    assert.equal(resolveJobRecordId(route, []), '');
+    assert.deepEqual(jobRecordFromPath(jobRecordUrl(id, 'financials', key)), { id, tab: 'financials', financialSection: key });
+  }
+  assert.deepEqual(jobRecordFromPath('/jobs/toro-electrical/financials'), { slug: 'toro-electrical', tab: 'financials' });
+  assert.equal(jobRecordFromPath('/jobs/toro-electrical/financials/not-a-section'), null);
+  assert.equal(jobRecordFromPath('/jobs/toro-electrical/financials/forecasts/extra'), null);
+  assert.equal(jobRecordFromPath('/jobs/toro-electrical/billing/history'), null);
+  assert.equal(jobRecordUrl('toro-electrical', 'billing', 'history'), null);
+  assert.equal(jobRecordUrl('toro-electrical', 'financials', 'unlisted'), null);
+});
+
+test('Financials section navigation keeps the job and restores its intended view from history', async () => {
+  const { createMemoryRouter } = await import('react-router-dom');
+  const { jobRecordFromPath, jobRecordUrl } = await import('./jobsNavigation.js');
+  const slug = 'toro-electrical';
+  const router = createMemoryRouter([{ path: '*' }], { initialEntries: [jobRecordUrl(slug)] });
+  const route = () => jobRecordFromPath(router.state.location.pathname);
+  try {
+    await router.navigate(jobRecordUrl(slug, 'financials', 'forecast'));
+    await router.navigate(jobRecordUrl(slug, 'financials', 'sov'));
+    assert.equal(route().financialSection, 'sov');
+    await router.navigate(-1);
+    assert.deepEqual(route(), { slug, tab: 'financials', financialSection: 'forecast' });
+    await router.navigate(-1);
+    assert.deepEqual(route(), { slug, tab: 'overview' });
+    await router.navigate(2);
+    assert.deepEqual(route(), { slug, tab: 'financials', financialSection: 'sov' });
+  } finally {
+    router.dispose();
+  }
+});

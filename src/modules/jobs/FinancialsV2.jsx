@@ -1,5 +1,7 @@
 import { JobSovWorkspace } from './JobSovWorkspace.jsx';
 import { useAuth } from '@clerk/clerk-react';
+import { Link } from 'react-router-dom';
+import { JOB_FINANCIAL_SECTIONS } from './jobsNavigation.js';
 import { useEffect, useRef, useState } from 'react';
 import { withSupabaseTokenRetry } from '../../services/supabaseClient.js';
 import { approvedContractChanges, financialContractSummary } from './financialsLanding.js';
@@ -19,7 +21,6 @@ const amounts = (value, label, {signed=false, max=9999999999.99}={}) => {
 };
 const blankNum = (v,label,options) => optional(v) == null ? null : amounts(v,label,options);
 const labelOf = r => [r.cost_code,r.description].filter(Boolean).join(' · ');
-const SECTIONS = [['overview','Overview'],['detail','Detailed budget'],['sales','Sales budget'],['execution','Execution budget'],['sov','SOV & billing'],['changes','Change orders'],['forecast','Forecasts'],['history','History']];
 const Button = ({ children, primary, ...props }) => <button type="button" className={primary?'primary-button':'secondary-button'} {...props}>{children}</button>;
 function Field({label,mode='decimal',...props}) { return <label className="fin2-field"><span>{label}</span><input inputMode={mode} {...props}/></label>; }
 function Panel({title,sub,children}) { return <section className="fin2-panel"><h3>{title}</h3>{sub&&<p className="muted-copy">{sub}</p>}{children}</section>; }
@@ -28,9 +29,10 @@ function Grid({label,columns,rows}) {
 }
 const Metric = ({title,value,detail}) => <div className="fin2-metric"><span>{title}</span><strong>{value}</strong><small>{detail}</small></div>;
 
-export function FinancialsV2({job,lines,divisions,sov,orders,postings,waiting,issues,canManage,canSeeProtected,onSaveBudget,onSovReload,onLegacy,onBilling,onQuick,onOpenChange,onViewEstimate,onDirty}) {
+export function FinancialsV2({job,lines,divisions,sov,orders,postings,waiting,issues,canManage,canSeeProtected,onSaveBudget,onSovReload,onLegacy,onBilling,onQuick,onOpenChange,onViewEstimate,onDirty,section,sectionUrl,onSectionChange}) {
   const {getToken}=useAuth();
-  const [view,setView]=useState('overview');
+  const [localView,setView]=useState('overview');
+  const view=section??localView;
   const [recordState,setRecordState]=useState({loading:canSeeProtected,records:[],error:''});
   const [payState,setPayState]=useState({loading:false,apps:[],error:''});
   const [draft,setDraft]=useState(null);
@@ -105,8 +107,19 @@ export function FinancialsV2({job,lines,divisions,sov,orders,postings,waiting,is
     setDraft(null); setForecast({}); setNotice(null);
     action();
   }
+  useEffect(()=>{setScope('');setSource('');setNotice(null);},[view]);
   function navigate(target) {
-    if (target!==view) leave(()=>{setView(target);setScope('');setSource('');});
+    if (target===view) {
+      if (!dirty && !locked.current) onSectionChange?.(target);
+      return;
+    }
+    leave(()=>onSectionChange ? onSectionChange(target) : setView(target));
+  }
+  function sectionClick(event,target) {
+    if (busy || locked.current) {event.preventDefault();return;}
+    if (event.button!==0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    navigate(target);
   }
   async function run(action,message) {
     if(locked.current)return;
@@ -233,7 +246,9 @@ export function FinancialsV2({job,lines,divisions,sov,orders,postings,waiting,is
     <header className="fin2-heading"><div><span className="eyebrow">Jobs / Financials · Staging</span><h2>Financials V2</h2><p>{jobTitle}</p></div>
       <Button disabled={busy} onClick={openLegacy}>Open Legacy Financials</Button>
     </header>
-    <nav aria-label="Financials V2 sections" className="fin2-nav">{SECTIONS.map(([key,title])=><Button key={key} disabled={busy} aria-current={view===key?'page':undefined} onClick={()=>navigate(key)}>{title}</Button>)}</nav>
+    <nav aria-label="Financials V2 sections" className="fin2-nav">{JOB_FINANCIAL_SECTIONS.map(([key,title])=>sectionUrl
+      ? <Link key={key} to={sectionUrl(key)} className="secondary-button" aria-current={view===key?'page':undefined} aria-disabled={busy||undefined} onClick={event=>sectionClick(event,key)}>{title}</Link>
+      : <Button key={key} disabled={busy} aria-current={view===key?'page':undefined} onClick={()=>navigate(key)}>{title}</Button>)}</nav>
     {waiting&&<p role="status">Loading job records…</p>}
     {issues&&<p role="alert">Some job records could not be loaded. Unavailable amounts are shown as blank.</p>}
     {recordState.loading&&<p role="status">Loading saved V2 plans…</p>}

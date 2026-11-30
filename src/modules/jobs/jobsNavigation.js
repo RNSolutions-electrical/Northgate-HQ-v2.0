@@ -28,6 +28,17 @@ const JOB_TABS = new Map([
   ['billing', 'billing'], ['change_orders', 'change-orders'], ['documents', 'documents'],
   ['permits', 'permits'], ['schedule', 'schedule'], ['history', 'history'],
 ]);
+// The identifiers are also the Financials V2 view keys.
+export const JOB_FINANCIAL_SECTIONS = [
+  ['overview', 'Overview', 'overview'],
+  ['detail', 'Detailed budget', 'detailed-budget'],
+  ['sales', 'Sales budget', 'sales-budget'],
+  ['execution', 'Execution budget', 'execution-budget'],
+  ['sov', 'SOV & billing', 'sov-billing'],
+  ['changes', 'Change orders', 'change-orders'],
+  ['forecast', 'Forecasts', 'forecasts'],
+  ['history', 'History', 'history'],
+];
 const JOB_IDS = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const JOB_SLUGS = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -37,20 +48,26 @@ export function jobNumberSlug(number) {
   return slug.length <= 120 && !JOB_IDS.test(slug) ? slug : '';
 }
 
-export function jobRecordUrl(id, tab = 'overview') {
+export function jobRecordUrl(id, tab = 'overview', financialSection) {
   const suffix = JOB_TABS.get(tab);
   if ((!JOB_IDS.test(id) && !(id && jobNumberSlug(id) === id)) || suffix === undefined) return null;
-  return `/jobs/${id}${suffix ? `/${suffix}` : ''}`;
+  const sectionPath = financialSection == null ? '' :
+    tab === 'financials' && JOB_FINANCIAL_SECTIONS.find(([key]) => key === financialSection)?.[2];
+  if (financialSection != null && !sectionPath) return null;
+  return `/jobs/${id}${suffix ? `/${suffix}` : ''}${sectionPath ? `/${sectionPath}` : ''}`;
 }
 
 export function jobRecordFromPath(pathname) {
-  const match = /^\/jobs\/([^/]+)(?:\/([^/]+))?\/?$/.exec(pathname);
+  const match = /^\/jobs\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/.exec(pathname);
   if (!match) return null;
   const key = match[1].toLowerCase();
   const tab = [...JOB_TABS].find(([, slug]) => slug === (match[2] ?? ''))?.[0] ?? null;
-  if (JOB_IDS.test(key)) return { id: key, tab };
-  if (key.length > 120 || !JOB_SLUGS.test(key)) return null;
-  return { slug: key, tab };
+  const financialSection = match[3] && tab === 'financials'
+    ? JOB_FINANCIAL_SECTIONS.find(([, , slug]) => slug === match[3])?.[0] : undefined;
+  if (match[3] && !financialSection) return null;
+  const record = JOB_IDS.test(key) ? { id: key, tab }
+    : key.length <= 120 && JOB_SLUGS.test(key) ? { slug: key, tab } : null;
+  return record && financialSection ? { ...record, financialSection } : record;
 }
 
 export function jobNumberWithAddress(number, address) {
