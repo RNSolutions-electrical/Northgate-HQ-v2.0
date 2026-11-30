@@ -21,7 +21,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useOutletContext } from 'react-router-dom';
+import { useBlocker, useLocation, useNavigate, useOutletContext } from 'react-router-dom';
 import { buildFinancialImportPreview } from './jobFinancialImport.mjs';
 import { PrimarySidebar } from '../../components/layout/PrimarySidebar.jsx';
 import { DataTable } from '../../components/ui/DataTable.jsx';
@@ -62,7 +62,7 @@ import {createFinancialDivisionResolver,groupFinancialDivisions,validateFinancia
 import { requiresAuditReason, hasReasonCoverage } from '../../services/auditPolicy.js';
 import { createSupabaseClient } from '../../services/supabaseClient.js';
 import { uiElementAttributes } from '../../config/uiTerminology.js';
-import { JOB_DIRECTORY_SECTIONS, jobDirectorySectionFromSearch, jobDirectorySectionUrl, jobDirectoryTitle } from './jobsNavigation.js';
+import { JOB_DIRECTORY_SECTIONS, jobNumberWithAddress, jobRecordFromPath, jobRecordUrl, jobRouteKey, resolveJobRecordId, jobDirectorySectionFromSearch, jobDirectorySectionUrl, jobDirectoryTitle } from './jobsNavigation.js';
 
 const EMPTY_JOBS = Object.freeze([]);
 const DOCUMENT_BUCKET = 'northgate-files';
@@ -88,6 +88,7 @@ const DEFAULT_JOB_FORM = Object.freeze({
   division: '',
   sub_divisions: [],
   job_number: '',
+  jobNumberAutofilled: false,
   name: '',
   status: 'active',
   job_type: 'job',
@@ -1967,7 +1968,8 @@ function jobToForm(job) {
     ...DEFAULT_JOB_FORM,
     division: job.division || '',
     sub_divisions: (job.sub_divisions || []).map((item) => item.division).filter(Boolean),
-    job_number: job.job_number || '',
+    job_number: job.job_number || (job.job_type === 'service_call' ? '' : job.address_line1 || ''),
+    jobNumberAutofilled: !job.job_number && job.job_type !== 'service_call' && Boolean(job.address_line1),
     name: job.name || '',
     status: JOB_STATUS_OPTIONS.includes(job.status) ? job.status : 'active',
     job_type: job.job_type === 'service_call' ? 'service_call' : 'job',
@@ -2217,17 +2219,35 @@ export function JobsWorkspace({ permissions }) {
   const directory = useJobsDirectory({ enabled: permissions.permissionSource === 'server' });
   const [activeView, setActiveView] = useState(() => jobDirectorySectionFromSearch(location.search));
   const [directoryType, setDirectoryType] = useState('jobs');
-  const [activeTab, setActiveTab] = useState('overview');
+  const recordRoute = jobRecordFromPath(location.pathname);
+  const [localTab, setLocalTab] = useState('overview');
+  const activeTab = recordRoute?.tab ?? localTab;
   const [divisionNameEditJobId,setDivisionNameEditJobId]=useState('');
   const [divisionNameEditor,setDivisionNameEditor]=useState({open:false,busy:false});
   const jobEditTriggerRef=useRef(null),divisionNameModeRef=useRef(null);
   const [permitPanelState,setPermitPanelState]=useState({dirty:false,busy:false});
   const [leavePermit,setLeavePermit]=useState(null);
+  const permitNavigationApproved=useRef(false);
+  const financialSectionNavigationApproved=useRef(null);
   const guardPermit=action=>{if(permitPanelState.busy)return;if(activeTab==='permits'&&permitPanelState.dirty)setLeavePermit(()=>action);else action();};
-  const [selectedJobId, setSelectedJobId] = useState('');
+  const [localJobId, setLocalJobId] = useState('');
+  const selectedJobId = recordRoute ? resolveJobRecordId(recordRoute, directory.jobs) : localJobId;
+  function setActiveTab(next) {
+    const url = recordRoute && selectedJobId && jobRecordUrl(jobRouteKey(selectedJob, directory.jobs), next);
+    if (url) {
+      if (url !== location.pathname) navigate(url, { state: { jobsDirectory: location.state?.jobsDirectory } });
+    } else setLocalTab(next);
+  }
   const [search, setSearch] = useState('');
   const [mode, setMode] = useState('browse');
   const [jobForm, setJobForm] = useState(DEFAULT_JOB_FORM);
+  const [createdJobNavigation,setCreatedJobNavigation]=useState(null);
+  useEffect(()=>{
+    if(!createdJobNavigation||jobForm.isSaving)return;
+    const {url,priorDirectory,replace=false}=createdJobNavigation;
+    setCreatedJobNavigation(null);
+    navigate(url,{replace,state:{jobsDirectory:priorDirectory}});
+  },[createdJobNavigation,jobForm.isSaving,navigate]);
   const [jobAction, setJobAction] = useState({ action: '', error: null, success: '' });
   const [uploadState, setUploadState] = useState(DEFAULT_UPLOAD_STATE);
   const [documentCategoryFilter, setDocumentCategoryFilter] = useState('');
@@ -2251,7 +2271,7 @@ export function JobsWorkspace({ permissions }) {
   const [isBudgetTemplateOpen, setIsBudgetTemplateOpen] = useState(false);
   const [isBudgetBulkInputOpen, setIsBudgetBulkInputOpen] = useState(false);
   const [forecastJobId, setForecastJobId] = useState(null);
-  const [legacyFinancialsJobId, setLegacyFinancialsJobId] = useState(null);
+  const [legacyFinancialsLocation, setLegacyFinancialsLocation] = useState(null);
   const [v2BillingContext, setV2BillingContext] = useState(null);
   const [v2FinancialsDirty,setV2FinancialsDirty] = useState(false);
   const [financialsWorkspaceJobId, setFinancialsWorkspaceJobId] = useState(null);
@@ -2326,9 +2346,14 @@ export function JobsWorkspace({ permissions }) {
     });
   }, [activeView, directoryJobs, search]);
 
-  const selectedJob = filteredJobs.find((job) => job.id === selectedJobId)
-    ?? jobs.find((job) => job.id === selectedJobId)
+  const selectedJob = filteredJobs.find((job) => job.id === String(selectedJobId).toLowerCase())
+    ?? jobs.find((job) => job.id === String(selectedJobId).toLowerCase())
     ?? null;
+  useEffect(() => {
+    if (!recordRoute?.id || !recordRoute.tab || !selectedJob || directory.isLoading || directory.error) return;
+    const key = jobRouteKey(selectedJob, jobs);
+    if (key && key !== recordRoute.id) navigate(jobRecordUrl(key, recordRoute.tab, recordRoute.financialSection), { replace: true, state: location.state });
+  }, [directory.isLoading, directory.error, jobs, location.state, navigate, recordRoute?.id, recordRoute?.tab, recordRoute?.financialSection, selectedJob]);
   const isDirectoryMode = !selectedJob && mode === 'browse';
   const isFocusedWorkspace = Boolean(selectedJob) || mode === 'create' || mode === 'edit' || Boolean(buyoutWorkspaceMode);
   useEffect(() => {
@@ -2356,11 +2381,21 @@ export function JobsWorkspace({ permissions }) {
   const canEditDivisionNames=canProposeSelectedBudget && selectedJob?.job_type!=='service_call';
   const isEditingDivisionNames=Boolean(selectedJob && divisionNameEditJobId===selectedJob.id && activeTab==='financials' && mode==='browse' && canEditDivisionNames);
   const financialsVersionEnabled = ['production', 'staging'].includes(import.meta.env.VITE_APP_ENV || 'production') && canViewFinancials && permissions.permissionSource === 'server';
-  const showLegacyFinancials = financialsVersionEnabled && legacyFinancialsJobId === selectedJob?.id;
+  const showLegacyFinancials = financialsVersionEnabled && legacyFinancialsLocation === location.key;
   const isV2Billing = financialsVersionEnabled && v2BillingContext != null && v2BillingContext.jobId === selectedJob?.id;
-  useEffect(() => {setLegacyFinancialsJobId(null);setV2BillingContext(null);},[selectedJob?.id]);
+  useEffect(() => {setLegacyFinancialsLocation(null);},[location.key,selectedJob?.id]);
+  useEffect(() => {setV2BillingContext(null);},[selectedJob?.id]);
   const showFinancialsWorkspace = import.meta.env.VITE_APP_ENV === 'staging' && financialsWorkspaceJobId === selectedJob?.id && canViewFinancials && canApproveSelectedBudget;
   const showForecast = (forecastJobId === selectedJob?.id && canApproveSelectedBudget) || showFinancialsWorkspace;
+  const blocker=useBlocker(({currentLocation,nextLocation})=>{
+    if(currentLocation.pathname===nextLocation.pathname&&currentLocation.search===nextLocation.search)return false;
+    if(showForecast||(v2FinancialsDirty&&financialSectionNavigationApproved.current!==nextLocation.pathname)||jobForm.isSaving||permitPanelState.busy
+      ||budgetForm.isSaving||revenueForm.isSaving||scheduleForm.isSaving||buyoutForm.isSaving)return true;
+    return activeTab==='permits'&&permitPanelState.dirty&&!permitNavigationApproved.current
+      &&!window.confirm('Discard permit register edits?');
+  });
+  useEffect(()=>{if(blocker.state==='blocked')blocker.reset();},[blocker]);
+  useEffect(()=>{setPermitPanelState({dirty:false,busy:false});},[location.key]);
   useEffect(() => { setForecastJobId(null); setFinancialsWorkspaceJobId(null); }, [selectedJob?.id, activeTab]);
   const hasActiveEdit=Boolean(v2FinancialsDirty||showForecast||budgetForm.id||isAddingBudgetLine||budgetForm.isSaving||revenueForm.id||isAddingRevenueLine||revenueForm.isSaving||buyoutWorkspaceMode||scheduleForm.id||isAddingScheduleItem||scheduleForm.isSaving||isBudgetBulkInputOpen||isBudgetImportOpen||isBudgetTemplateOpen);
   const handleDivisionNameEditorState=useCallback(state=>setDivisionNameEditor(state),[]);
@@ -2471,10 +2506,10 @@ export function JobsWorkspace({ permissions }) {
   });
 
   useEffect(() => {
-    if (selectedJobId && !jobs.some((job) => job.id === selectedJobId)) {
-      setSelectedJobId('');
+    if (!recordRoute && localJobId && !directory.isLoading && !jobs.some((job) => job.id === localJobId)) {
+      setLocalJobId('');
     }
-  }, [jobs, selectedJobId]);
+  }, [jobs, localJobId, recordRoute?.id, recordRoute?.slug, directory.isLoading]);
 
   useEffect(() => {
     const previousSelectedJobId = previousSelectedJobIdRef.current;
@@ -2508,10 +2543,8 @@ export function JobsWorkspace({ permissions }) {
   [canViewFinancials,selectedJob?.job_type]);
 
   useEffect(() => {
-    if (!visibleTabs.some((tab) => tab.key === activeTab)) {
-      setActiveTab('overview');
-    }
-  }, [activeTab, visibleTabs]);
+    if (!recordRoute && !visibleTabs.some((tab) => tab.key === localTab)) setLocalTab('overview');
+  }, [localTab, visibleTabs, recordRoute?.id, recordRoute?.slug]);
 
   useEffect(() => {
     if (!schedulePrintMode) return undefined;
@@ -2535,8 +2568,9 @@ export function JobsWorkspace({ permissions }) {
     if (showForecast || v2FinancialsDirty) return;
     setIsBudgetDivisionPickerOpen(false);
     setGuidedChangeOrder(undefined);
-    setSelectedJobId(job.id);
-    setActiveTab('overview');
+    const url=job.job_type!=='service_call'&&jobRecordUrl(jobRouteKey(job, jobs));
+    if(url){setLocalJobId('');setLocalTab('overview');navigate(url,{state:{jobsDirectory:location.pathname+location.search}});}
+    else {setLocalJobId(job.id);setLocalTab('overview');}
     setMode('browse');
     setJobForm(DEFAULT_JOB_FORM);
     setJobAction({ action: '', error: null, success: '' });
@@ -2563,9 +2597,10 @@ export function JobsWorkspace({ permissions }) {
     if (showForecast || v2FinancialsDirty) return;
     if(confirmed!==true&&activeTab==='permits'&&(permitPanelState.dirty||permitPanelState.busy)){guardPermit(()=>returnToJobList(true));return;}
     setPermitPanelState({dirty:false,busy:false});
-    setSelectedJobId('');
+    setLocalJobId('');
     setGuidedChangeOrder(undefined);
-    setActiveTab('overview');
+    setLocalTab('overview');
+    if(location.pathname.replace(/\/$/,'')!=='/jobs')navigate(location.state?.jobsDirectory||jobDirectorySectionUrl(activeView),{replace:true});
     setMode('browse');
     setJobForm(DEFAULT_JOB_FORM);
     setJobAction({ action: '', error: null, success: '' });
@@ -2589,9 +2624,12 @@ export function JobsWorkspace({ permissions }) {
   }
 
   useEffect(() => {
+    setGuidedChangeOrder(undefined);
+    setChangeOrderWorkspaceOrder(undefined);
+    if(recordRoute){setLocalJobId('');setLocalTab('overview');setMode('browse');return;}
     if (location.state?.openJobId) {
-      setSelectedJobId(location.state.openJobId);
-      setActiveTab(location.state?.openTab || 'overview');
+      setLocalJobId(location.state.openJobId);
+      setLocalTab(location.state?.openTab || 'overview');
       setMode('browse');
       return;
     }
@@ -2601,6 +2639,7 @@ export function JobsWorkspace({ permissions }) {
       return;
     }
     if (location.state?.openJobsDirectory) returnToJobList();
+    else {setLocalJobId('');setLocalTab('overview');}
   }, [location.key]);
 
   function startJobCreate() {
@@ -2645,7 +2684,7 @@ export function JobsWorkspace({ permissions }) {
 
     return {
       division: jobForm.division || selectedJob?.division,
-      job_number: jobForm.job_number.trim() || null,
+      job_number: jobNumberWithAddress(jobForm.jobNumberAutofilled && jobType==='service_call' ? '' : jobForm.job_number, jobType==='service_call' ? '' : jobForm.address_line1),
       name: jobForm.name.trim(),
       status: JOB_STATUS_OPTIONS.includes(jobForm.status) ? jobForm.status : 'active',
       description: jobForm.description.trim() || null,
@@ -2711,7 +2750,12 @@ export function JobsWorkspace({ permissions }) {
         ...DEFAULT_JOB_FORM,
         success: `${createdJob?.name || name} created.`,
       });
-      setSelectedJobId(createdJob?.id || '');
+      const createdUrl=createdJob?.job_type==='service_call'?null:jobRecordUrl(createdJob?.id);
+      if(createdUrl){
+        const priorDirectory=location.pathname+location.search;
+        // This save is already committed. Let the new job open after the saving guard clears.
+        setCreatedJobNavigation({url:createdUrl,priorDirectory});
+      } else setLocalJobId(createdJob?.id || '');
       setActiveView(createdJob?.status || 'active');
       setActiveTab('overview');
       setMode('browse');
@@ -2774,9 +2818,13 @@ export function JobsWorkspace({ permissions }) {
 
       setJobForm(DEFAULT_JOB_FORM);
       setJobAction({ action: '', error: null, success: `${data?.name || name} updated.` });
-      setSelectedJobId(data?.id || selectedJob.id);
+      if(recordRoute&&recordRoute.slug&&
+         (payload.job_number!==selectedJob.job_number||payload.address_line1!==selectedJob.address_line1)){
+        const url=jobRecordUrl(selectedJob.id,recordRoute.tab,recordRoute.financialSection);
+        if(url)setCreatedJobNavigation({url,priorDirectory:location.state?.jobsDirectory,replace:true});
+      }else if(!recordRoute)setLocalJobId(data?.id || selectedJob.id);
       setActiveView(data?.status || 'active');
-      setActiveTab('overview');
+      if(!recordRoute)setLocalTab('overview');
       setMode('browse');
       directory.reload();
     } catch (error) {
@@ -2804,9 +2852,10 @@ export function JobsWorkspace({ permissions }) {
 
       if (error) throw error;
 
-      setSelectedJobId('');
+      setLocalJobId('');
       setMode('browse');
-      setActiveTab('overview');
+      setLocalTab('overview');
+      if(recordRoute)navigate(jobDirectorySectionUrl(activeView),{replace:true});
       setJobForm(DEFAULT_JOB_FORM);
       setJobAction({ action: '', error: null, success: `${jobLabel(selectedJob)} archived.` });
       directory.reload();
@@ -5057,7 +5106,20 @@ export function JobsWorkspace({ permissions }) {
           !budgetForm.id && !isAddingBudgetLine && !isBudgetBulkInputOpen && !isBudgetImportOpen && !isBudgetTemplateOpen) {
         const sources = [jobBudget, jobRevenue, jobChangeOrders, jobChangeOrderPostings];
         const ready = (source) => source.matchesJob && !source.isLoading && !source.error;
+        const sectionUrl = section => jobRecordUrl(jobRouteKey(selectedJob, jobs), 'financials', section);
+        function openFinancialSection(section) {
+          const url = sectionUrl(section);
+          if (!url || url === location.pathname) return;
+          // The V2 view already confirmed discarding in its own click handler.
+          // Browser Back/Forward and all other navigation still go through the blocker.
+          financialSectionNavigationApproved.current = url;
+          try { navigate(url, {state: {jobsDirectory: location.state?.jobsDirectory}}); }
+          finally { financialSectionNavigationApproved.current = null; }
+        }
         return <FinancialsV2 key={selectedJob.id}
+          section={recordRoute ? recordRoute.financialSection || 'overview' : undefined}
+          sectionUrl={recordRoute ? sectionUrl : undefined}
+          onSectionChange={recordRoute ? openFinancialSection : undefined}
           job={selectedJob}
           divisions={ready(jobBudget) ? jobBudget.divisions : []}
           onSovReload={jobRevenue.reload}
@@ -5071,7 +5133,7 @@ export function JobsWorkspace({ permissions }) {
           canSeeProtected={canViewProtectedProjectFinancials}
           onDirty={setV2FinancialsDirty}
           onSaveBudget={patches=>saveJobForecast(selectedJob.id,patches)}
-          onLegacy={()=>setLegacyFinancialsJobId(selectedJob.id)}
+          onLegacy={()=>setLegacyFinancialsLocation(location.key)}
           onBilling={signedAmount=>guardPermit(()=>{setV2BillingContext({jobId:selectedJob.id,signedAmount});setActiveTab('billing');})}
           onQuick={()=>setForecastJobId(selectedJob.id)}
           onOpenChange={row=>guardPermit(()=>{setApprovedAdjustmentJob(row?selectedJob.id:null);if(row)setChangeOrderWorkspaceOrder(row);setActiveTab('change_orders');})}
@@ -5358,7 +5420,7 @@ export function JobsWorkspace({ permissions }) {
       if (activeTab === 'billing') {
         return (
           <>
-            {isV2Billing && <div className="job-financials-quick-actions"><button type="button" className="secondary-button" onClick={()=>{setLegacyFinancialsJobId(null);setV2BillingContext(null);setActiveTab('financials');}}>Back to Financials V2</button></div>}
+            {isV2Billing && <div className="job-financials-quick-actions"><button type="button" className="secondary-button" onClick={()=>{setLegacyFinancialsLocation(null);setV2BillingContext(null);setActiveTab('financials');}}>Back to Financials V2</button></div>}
             <div className="summary-grid summary-grid--compact">
               <SummaryCard label="Scheduled Value" value={formatMoney(scheduledRevenueTotal)} detail={`${jobRevenue.lines.length} active SOV line${jobRevenue.lines.length === 1 ? '' : 's'}`} />
               <SummaryCard label={isV2Billing ? "Revised SOV allocation" : "Revised Contract"} value={formatMoney(revisedRevenueTotal)} detail={isV2Billing ? "Scheduled value plus adjustments allocated to SOV" : "Scheduled value plus approved changes"} />
@@ -5398,7 +5460,7 @@ export function JobsWorkspace({ permissions }) {
 
       return (
         <>
-          {showLegacyFinancials && !isEditingDivisionNames && <header className="fin2-heading"><div><span className="eyebrow">Jobs / Financials</span><h2>Legacy Financials</h2><p>The previous workspace. Both versions use the same saved job records.</p></div><button type="button" className="secondary-button" disabled={hasActiveEdit} onClick={()=>setLegacyFinancialsJobId(null)}>Back to Financials V2</button></header>}
+          {showLegacyFinancials && !isEditingDivisionNames && <header className="fin2-heading"><div><span className="eyebrow">Jobs / Financials</span><h2>Legacy Financials</h2><p>The previous workspace. Both versions use the same saved job records.</p></div><button type="button" className="secondary-button" disabled={hasActiveEdit} onClick={()=>setLegacyFinancialsLocation(null)}>Back to Financials V2</button></header>}
           {budgetForm.error || budgetForm.success ? <div ref={budgetFeedbackRef} tabIndex={-1} role={budgetForm.error ? 'alert' : 'status'}>
             <StatePanel tone={budgetForm.error ? 'danger' : 'success'} title={budgetForm.error ? 'Financial line not saved' : 'Financial line saved'} description={budgetForm.error ? budgetForm.error.message : budgetForm.success} compact />
           </div> : null}
@@ -6167,6 +6229,13 @@ export function JobsWorkspace({ permissions }) {
     );
   }
 
+  if (location.pathname.replace(/\/$/,'')!=='/jobs' && (!recordRoute || !selectedJob || selectedJob.job_type==='service_call' || !recordRoute.tab || (recordRoute.financialSection && !financialsVersionEnabled) || !visibleTabs.some(tab=>tab.key===recordRoute.tab))) {
+    const loading=directory.isLoading;
+    return <StatePanel tone={loading?'neutral':'warning'} title={loading?'Loading job…':'Job page unavailable'}
+      description={loading?'Checking the job directory.':'This job or section could not be opened with your current access.'}
+      actions={<button type="button" className="secondary-button" onClick={returnToJobList}>Back to Jobs</button>} compact />;
+  }
+
   if (guidedChangeOrder !== undefined && selectedJob) {
     return <GuidedChangeOrder
       key={guidedChangeOrder?.id || selectedJob.id}
@@ -6343,7 +6412,8 @@ export function JobsWorkspace({ permissions }) {
                       <input
                         type="text"
                         value={jobForm.job_number}
-                        onChange={(event) => setJobForm((current) => ({ ...current, job_number: event.target.value, error: null, success: '' }))}
+                        placeholder={jobForm.job_type==='service_call' ? undefined : jobForm.address_line1.trim() || 'Defaults to Address Line 1'}
+                        onChange={(event) => setJobForm((current) => ({ ...current, job_number: event.target.value, jobNumberAutofilled: false, error: null, success: '' }))}
                         placeholder="Optional"
                         disabled={jobForm.isSaving}
                       />
@@ -6424,7 +6494,13 @@ export function JobsWorkspace({ permissions }) {
                       <input
                         type="text"
                         value={jobForm.address_line1}
-                        onChange={(event) => setJobForm((current) => ({ ...current, address_line1: event.target.value, error: null, success: '' }))}
+                        onChange={(event) => {
+                          const address=event.target.value;
+                          setJobForm((current) => {
+                            const useDefault=current.job_type!=='service_call'&&(current.jobNumberAutofilled||!current.job_number.trim());
+                            return { ...current,address_line1:address,...(useDefault?{job_number:address.trim(),jobNumberAutofilled:true}:{}),error:null,success:'' };
+                          });
+                        }}
                         placeholder="Street address"
                         disabled={jobForm.isSaving}
                       />
@@ -6570,7 +6646,7 @@ export function JobsWorkspace({ permissions }) {
           </article> : null}
         </div>
       </div>
-      <ConfirmDialog open={!!leavePermit} title="Discard permit register edits?" description="Leave this form and return to the saved register." onCancel={()=>setLeavePermit(null)} onConfirm={()=>{const action=leavePermit;setLeavePermit(null);setPermitPanelState({dirty:false,busy:false});action?.();}} />
+      <ConfirmDialog open={!!leavePermit} title="Discard permit register edits?" description="Leave this form and return to the saved register." onCancel={()=>setLeavePermit(null)} onConfirm={()=>{const action=leavePermit;setLeavePermit(null);setPermitPanelState({dirty:false,busy:false});permitNavigationApproved.current=true;try{action?.();}finally{permitNavigationApproved.current=false;}}} />
       <ConfirmDialog open={budgetReasonOpen} title="Justify protected financial changes" confirmLabel="Save financial line"
         requireReason isSubmitting={budgetForm.isSaving} onCancel={() => setBudgetReasonOpen(false)}
         onConfirm={(reason) => handleBudgetSave(null, reason)}>

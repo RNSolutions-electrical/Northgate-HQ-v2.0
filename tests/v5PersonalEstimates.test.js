@@ -40,7 +40,8 @@ test('personal estimate search uses the readable shared catalogue and assembly l
 });
 
 test('authorized estimators can switch between official and personal views', () => {
-  assert.match(route, /setView\(next\)/);
+  assert.match(route, /navigate\(estimatesSectionUrl\(next,division\)\)/);
+  assert.match(route, /const view=estimatesSectionFromLocation\(location.pathname,location.search,permissions,location.state\)/);
   assert.match(route, /switchView\('official'\)/);
   assert.match(route, /switchView\('personal'\)/);
   assert.match(route, /Official estimates/);
