@@ -1,6 +1,7 @@
+import {applyTakeoffQuantities} from './takeoffPanel.mjs';
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
-import {applyDrawingLength,applyDrawingCount,createDrawingWorkDraft,workItemsForDrawing} from './drawingCoverage.mjs';
+import {createDrawingWorkDraft} from './drawingCoverage.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
 import {loadAssemblyUsage,loadLegacyAssemblyOrigins} from './assemblyUsage.mjs';
@@ -507,12 +508,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
     const id=crypto.randomUUID();
     await saveDrawingEstimateChange(document=>createDrawingWorkDraft(document,name,id),allowDirtySave);
     return id;
-   }:undefined} onApplyLength={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(item,length,allowDirtySave)=>{
-    await saveDrawingEstimateChange(document=>applyDrawingLength(document,item,length),allowDirtySave);
-   }:undefined} onApplyCount={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(item,count,allowDirtySave)=>{
-    const keepOpen=workItemsForDrawing(selected.document).some(w=>w.id===item&&w.drawingDraft);
-    await saveDrawingEstimateChange(document=>applyDrawingCount(document,item,count),allowDirtySave);
-    if(!keepOpen)setPackageKey(null);
+   }:undefined} onApplyQuantities={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(changes,allowDirtySave)=>{
+    await saveDrawingEstimateChange(document=>applyTakeoffQuantities(document,changes),allowDirtySave);
    }:undefined}/>}
    {officialPending&&permissions.canApproveEstimates&&<button type="button" className="secondary-button" onClick={()=>switchView('review')}>Review submission</button>}
    <EditorFrame fitViewport onOpenPackages={!personalMode&&document.blankSlateVersion===1?()=>setPackageKey(selected.estimate_id):undefined} drawingCounts={coverageSummary?.id===selected.estimate_id?coverageSummary:undefined} key={selected.estimate_id||selected.personal_id} drawingEditorRef={drawingEditorRef} estimateRevision={selected.revision} recipeClient={!personalMode&&permissions.canEstimate&&!officialPending&&!officialApproved?recipeSessionClient:undefined} recipeDivision={division} onLoadPricingMaterials={!personalLocked&&!officialPending&&!officialApproved?loadPricingMaterials:undefined} document={document} onLoadLibraryRates={loadLibraryRates} onSave={save} onApprove={personalMode?undefined:approve} approvedSnapshot={approvedSnapshot} onCatalogueMaterial={!personalMode&&permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={personalMode?undefined:archiveAssembly} onArchiveEstimate={!personalMode&&!officialPending&&permissions.canArchiveRecords?archiveEstimate:undefined} onCreateRevision={personalMode?undefined:createRevision} version={selected.estimates?.version_number||1} onOpenOriginal={!personalMode&&selected.estimates?.revision_of?()=>{const original=rows.find(r=>r.estimate_id===selected.estimates.revision_of);if(!original){setError('The previous version is unavailable. Return to All estimates and refresh.');return;}openRecord(original);}:undefined} permissions={{...permissions,personalOnly:personalMode,personalLocked:personalLocked||officialPending,canApproveEstimates:permissions.canApproveEstimates&&!officialPending}} onDirty={markDirty} onExit={exit} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} accountingClient={client} handoffClient={personalMode?undefined:client} onHandoff={personalMode?undefined:submitHandoff} onOpenHandoff={personalMode?undefined:openHandoff} existingHandoff={personalMode?null:handoffs[selected.estimate_id]} checklistConfig={checklistConfig} onReloadChecklist={reloadChecklist} canManageChecklist={!personalMode&&permissions.canEditCatalog} isDeveloper={permissions.canAccessDeveloper} onChecklistDefinition={personalMode?undefined:saveChecklistDefinition} associatedJob={personalMode?null:associatedJob} onOpenJob={personalMode?undefined:()=>openHandoff(handoffs[selected.estimate_id])}/>

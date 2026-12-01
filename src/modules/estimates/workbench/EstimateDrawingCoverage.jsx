@@ -1,3 +1,4 @@
+import {changeTakeoffGroup,filterSheetMarks,takeoffUpdate} from './takeoffPanel.mjs';
 import {isLinearWorkItem} from './drawingCoverage.mjs';
 import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem,numberRuns,runChoices,runMidpoint,nearestRun,translateRun} from './linearTakeoff.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
@@ -44,7 +45,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyCount,onApplyLength,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
+export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const [item,setItem]=useState(work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState('pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
@@ -63,7 +64,14 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  const summary=useMemo(()=>takeoffTotals(marks,work,file,page,lengthUnit),[marks,work,file,page,lengthUnit]);
  const measuredLengths=useMemo(()=>linearQuantityByWorkItem(marks),[marks]);
  const measuredLength=measuredLengths[item]||0;
- const applyLength=lengthSource==='total'?measuredLength:runChoice?.feet||0;
+ const [checkedRows,setCheckedRows]=useState([]),[groupEdit,setGroupEdit]=useState(''),[linkRow,setLinkRow]=useState(''),[linkTarget,setLinkTarget]=useState('');
+ const selectedRows=summary.filter(row=>checkedRows.includes(row.id));
+ const allChecked=summary.length>0&&selectedRows.length===summary.length;
+ const hasSavedDraft=id=>(estimate.document.blankWorkDrafts||[]).some(d=>!d.isNew&&d.item?.id===id);
+ const updateFor=(row,feet=measuredLengths[row.id])=>takeoffUpdate(row,work.find(w=>w.id===row.id),feet,hasSavedDraft(row.id));
+ const selectedUpdates=selectedRows.map(row=>updateFor(row)).filter(Boolean);
+ const selectAllRef=useRef(null);
+ useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=selectedRows.length>0&&!allChecked;},[showTotals,selectedRows.length,allChecked]);
  const sheetKey=file+':'+page;
  const sheetCalibration=scales[sheetKey]||null;
  const sheetScale=sheetCalibration?.cleared?null:sheetCalibration||[...marks].reverse().find(m=>m.kind==='linear'&&m.file===file&&m.page===page&&m.measurement?.method==='calibrated')?.measurement;
@@ -96,19 +104,19 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  const sequence=useMemo(()=>counterSequence(marks),[marks]);
  const active=work.find(w=>w.id===item),mutable=!readOnly&&!busy&&revision!==null;
  const counts=countsFor(marks,item,file,page);
- const visible=marks.filter(m=>m.file===file&&m.page===page&&(!filter||m.item===item));
+ const visible=filterSheetMarks(marks,file,page,filter?item:undefined);
  const localMarks=visible.filter(m=>m.item===item);
  const selectedSet=new Set(selectedIds);
- const selected=mode==='select'?visible.filter(m=>m.kind==='marker'&&selectedSet.has(m.id)):[];
+ const selected=mode==='select'?(groupEdit?marks:visible).filter(m=>m.kind==='marker'&&selectedSet.has(m.id)):[];
  const hasUnavailableSource=selected.some(m=>!work.some(w=>w.id===m.item));
  const destination=batch.item?work.find(w=>w.id===batch.item):null;
  const modified=selected.length>0&&(batch.item?!!destination:!hasUnavailableSource)&&Object.values(batch).some(Boolean);
  const canRestyle=localMarks.some(m=>{const prior=counterStyle(m);return m.kind==='marker'&&(prior.markerShape!==style.markerShape||prior.markerSize!==style.markerSize);});
- function focusRun(id){
+ function focusRun(id,keepFilter=false){
   const next=marks.find(m=>m.kind==='linear'&&m.id===id);
   setMovingRun(false);setRunId(next?.id||'');setRunEdit(null);
   if(!next)return;
-  setLengthSource(next.id);setFilter(false);setFile(next.file);setPage(next.page);setMode('select-run');
+  setLengthSource(next.id);if(!keepFilter)setFilter(false);setFile(next.file);setPage(next.page);setMode('select-run');
   setRunEdit({color:next.color,linePattern:runStyle(next).pattern,lineWeight:runStyle(next).weight,item:next.item,unit:next.measurement.unit,basis:'keep',distance:String(next.measurement.distance)});
  }
  function editRun(){
@@ -120,6 +128,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    if(basis==='manual'&&!distance.trim())throw Error('Enter the run length.');
    const measurement=basis==='keep'?pickedRun.measurement:routeMeasurement({points:pickedRun.points,dims,scale:sheetScale,manual:basis==='manual'?distance:'',unit});
    change(marks.map(m=>m.id===pickedRun.id?{...m,color,linePattern,lineWeight,item,measurement}:m));
+   if(groupEdit&&item!==groupEdit){setGroupEdit('');setItem(item);}
    setRunEdit({...runEdit,basis:'keep',unit:measurement.unit,distance:String(measurement.distance)});
    setStatus('Run R'+pickedRun.runNumber+' updated. Save drawing marks to keep the edits.');
    pane.current?.focus({preventScroll:true});
@@ -225,7 +234,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   const changed=next.filter((mark,i)=>mark!==marks[i]).length;
   const moved=destination?next.filter((mark,i)=>mark.item!==marks[i].item).length:0;
   if(changed)change(next);
-  if(destination)setItem(destination.id);
+  if(destination){setItem(destination.id);setGroupEdit('');}
   setBatch(unchanged);
   if(moved)setStatus('Moved '+moved+' '+(moved===1?'counter':'counters')+' to '+(destination.name||'the selected work item')+'. Save drawing marks to keep the move.');
   else if(changed)setStatus('Updated '+changed+' '+(changed===1?'counter':'counters')+'. Save drawing marks to keep the edits.');
@@ -242,7 +251,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   e.preventDefault();if(!mutable||!onCreateWorkItem||!newName.trim())return;
   await op(async()=>{
    const id=await onCreateWorkItem(newName,estimateDirty===true);
-   setItem(id);clearSelection();setMode('count');setNewOpen(false);setNewName('');
+   setItem(id);clearSelection();setGroupEdit('');setMode('count');setNewOpen(false);setNewName('');
    setStatus('Work item draft created. Add pricing in the estimate when ready.');
    pane.current?.focus({preventScroll:true});
   });
@@ -296,7 +305,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   if(g.kind==='select-run'){
    if(!g.far&&travel<=6){
     if(movingRun)moveRun(g.point);
-    else focusRun(nearestRun(visible,...xy,stage.current.getBoundingClientRect()));
+    else focusRun(nearestRun(visible,...xy,stage.current.getBoundingClientRect()),!!groupEdit);
    }
    return;
   }
@@ -346,31 +355,77 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   setError('');setBusy(true);
   try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}
  }
+ function isolate(id){
+  setItem(id);setFilter(true);setLengthSource('');setGroupEdit('');setLinkRow('');leaveRun();clearSelection();
+ }
+ function editTakeoffRow(row,asRun=!row.count){
+  isolate(row.id);setGroupEdit(row.id);
+  if(!asRun){setMode('select');setMulti(true);setSelectedIds(marks.filter(m=>m.kind==='marker'&&m.item===row.id).map(m=>m.id));}
+  else{setMode('select-run');focusRun(runs.find(run=>run.item===row.id)?.id,true);}
+ }
+ function deleteRows(rows){
+  const count=rows.reduce((n,r)=>n+r.count+r.runs,0);
+  if(!mutable||!count||!window.confirm('Delete '+count+' takeoff '+(count===1?'mark':'marks')+' from the whole drawing set? Estimate quantities will not change.'))return;
+  const ids=rows.map(row=>row.id);
+  change(changeTakeoffGroup(marks,ids));setCheckedRows(previous=>previous.filter(id=>!ids.includes(id)));
+  if(ids.includes(item)){clearSelection();leaveRun();setGroupEdit('');setLinkRow('');setFilter(false);}
+  setStatus('Deleted '+count+' '+(count===1?'mark.':'marks.')+' Undo to restore, or save drawing marks to keep the deletion.');
+ }
+ function linkTakeoff(id){
+  if(!mutable||!linkTarget||!work.some(w=>w.id===linkTarget)||id===linkTarget)return;
+  change(changeTakeoffGroup(marks,[id],linkTarget));
+  setCheckedRows(previous=>previous.filter(selected=>selected!==id));isolate(linkTarget);
+  setStatus('Takeoff linked. Save drawing marks to keep the link. Carried quantities are unchanged.');
+ }
+ function applyTotals(updates,bulk=false){
+  if(!mutable||!onApplyQuantities||!updates.length)return;
+  if((bulk||estimateDirty)&&!window.confirm('Replace the carried quantities for '+updates.length+' work '+(updates.length===1?'item':'items')+'?'+(estimateDirty?' This also saves pending estimate edits.':'')))return;
+  return op(async()=>{
+   if(dirty)await save();
+   await onApplyQuantities(updates,estimateDirty===true);
+   setStatus('Updated '+updates.length+' '+(updates.length===1?'carried quantity.':'carried quantities.'));
+  });
+ }
+ function closeTotals(){setShowTotals(false);if(groupEdit){setGroupEdit('');clearSelection();leaveRun();}}
+ const counterEditor=(   <div className="coverage-toolbar" role="group" aria-label="Edit selected counters">
+    <label>Move to <select disabled={!mutable||!selected.length} value={batch.item} onChange={e=>setBatch({...batch,item:e.target.value})}><option value="">Keep work item</option>{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}{w.drawingDraft?' (draft)':''}</option>)}</select></label>
+    <label>Color <select disabled={!mutable||!selected.length} value={batch.color} onChange={e=>setBatch({...batch,color:e.target.value})}><option value="">Keep color</option>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+    <label>Counter shape <select disabled={!mutable||!selected.length} value={batch.markerShape} onChange={e=>setBatch({...batch,markerShape:e.target.value})}><option value="">Keep shape</option>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
+    <label>Counter size <select disabled={!mutable||!selected.length} value={batch.markerSize} onChange={e=>setBatch({...batch,markerSize:e.target.value})}><option value="">Keep size</option>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
+    <button type="button" disabled={!mutable||!modified} onClick={editSelection}>Apply edits</button>
+    <button type="button" disabled={!mutable||!selected.length} onClick={()=>{if(selected.length===1||window.confirm('Remove '+selected.length+' selected counters?'))removeSelection();}}>Remove selected</button>
+   </div>);
+ const runEditor=(  <div className="coverage-toolbar coverage-group" role="group" aria-label="Edit linear run">
+   <label>Run <select value={pickedRun?.id||''} onChange={e=>focusRun(e.target.value,!!groupEdit)}><option value="">Choose or click a run</option>{runs.filter(run=>!groupEdit||run.item===groupEdit).map(run=><option key={run.id} value={run.id}>R{run.number} · {run.feet} LF · {work.find(w=>w.id===run.item)?.name||'Unavailable work item'} · {run.location}</option>)}</select></label>
+   {pickedRun&&runEdit&&<>
+    <label>Move to work item <select disabled={!mutable} value={runEdit.item} onChange={e=>setRunEdit({...runEdit,item:e.target.value})}>{!work.some(w=>w.id===runEdit.item)&&<option value={runEdit.item}>Unavailable work item</option>}{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}</option>)}</select></label>
+    <label>Color <select disabled={!mutable} value={runEdit.color} onChange={e=>setRunEdit({...runEdit,color:e.target.value})}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+    <label>Line type <select disabled={!mutable} value={runEdit.linePattern} onChange={e=>setRunEdit({...runEdit,linePattern:e.target.value})}>{LINE_PATTERNS.map(v=><option key={v}>{v}</option>)}</select></label>
+    <label>Thickness <select disabled={!mutable} value={runEdit.lineWeight} onChange={e=>setRunEdit({...runEdit,lineWeight:e.target.value})}>{Object.keys(LINE_WEIGHTS).map(v=><option key={v}>{v}</option>)}</select></label>
+    <label>Length <select disabled={!mutable} value={runEdit.basis} onChange={e=>setRunEdit({...runEdit,basis:e.target.value})}><option value="keep">Keep {showLength(pickedRun.measurement.distance,pickedRun.measurement.unit)}</option><option value="manual">Enter manually</option><option value="calibrated" disabled={!sheetScale}>Recalculate from sheet scale</option></select></label>
+    {runEdit.basis==='manual'&&<><label>Run length <input inputMode="decimal" size="6" value={runEdit.distance} onChange={e=>setRunEdit({...runEdit,distance:e.target.value})}/></label><label>Units <select value={runEdit.unit} onChange={e=>setRunEdit({...runEdit,unit:e.target.value})}><option value="ft">Feet</option><option value="m">Meters</option></select></label></>}
+    <button type="button" disabled={!mutable||!dims} onClick={editRun}>Apply run edits</button>
+    <button type="button" aria-pressed={movingRun} disabled={!mutable||!dims||!work.some(w=>w.id===pickedRun.item)} onClick={()=>setMovingRun(v=>!v)}>{movingRun?'Cancel move':'Reposition on sheet'}</button>
+    <button type="button" disabled={!mutable} onClick={()=>{change(marks.filter(m=>m.id!==pickedRun.id));leaveRun();setStatus('Run removed. Undo to bring it back, or save drawing marks.');}}>Delete R{pickedRun.runNumber}</button>
+    {movingRun&&<span>Click the new start point. The entire run moves without changing its length.</span>}
+   </>}
+  </div>);
  return <section className="coverage-controls">
   <div className="coverage-toolbar coverage-actions" role="group" aria-label="Package actions">
    <h2 id="estimate-package-title">Drawing coverage</h2>
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
-   {isLinearWorkItem(active)?<button type="button" disabled={!mutable||!onApplyLength||!applyLength||Number(active.qty)===applyLength} onClick={()=>op(async()=>{
-    if(dirty)await save();
-    await onApplyLength(item,applyLength,estimateDirty===true);
-    setStatus('Carried quantity updated to '+applyLength+' LF'+(runChoice?' from R'+runChoice.number:' from all runs for this item')+'.');
-    pane.current?.focus({preventScroll:true});
-   })}>{estimateDirty?'Save estimate & apply':'Apply'} {runChoice?'R'+runChoice.number:lengthSource==='total'?'item total':'selected length'}{applyLength?' · '+applyLength+' LF':''}</button>:
-   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);if(active.drawingDraft){setStatus('Draft quantity updated to '+counts.total+'.');pane.current?.focus({preventScroll:true});}})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>}
    <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
    <button type="button" title="Internal PDF for the selected drawing. Save drawing marks before downloading." disabled={busy||dirty||!doc||revision===null} onClick={()=>op(exportTakeoff)}>Download takeoff PDF</button>
    <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
-   <button type="button" aria-expanded={showTotals} aria-controls="drawing-takeoff-totals" onClick={()=>setShowTotals(v=>!v)}>{showTotals?'Hide takeoff totals':'Show takeoff totals'}</button>
+   <button type="button" aria-expanded={showTotals} aria-controls="drawing-takeoff-totals" onClick={()=>showTotals?closeTotals():setShowTotals(true)}>{showTotals?'Hide takeoff totals':'Show takeoff totals'}</button>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
   </div>
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Estimate controls">
    <strong>Estimate</strong>
-   <label>Work item <select value={item} onChange={e=>{setItem(e.target.value);clearSelection();}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
+   <label>Work item <select value={item} onChange={e=>{setItem(e.target.value);clearSelection();setGroupEdit('');}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
    {onCreateWorkItem&&<button type="button" disabled={!mutable} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
    {isLinearWorkItem(active)?<p className="coverage-counts" aria-live="polite">Item total (whole set): {measuredLength||'—'} LF · Carried: {active.qty} LF</p>:<p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>}
-   {isLinearWorkItem(active)&&<label>Length to apply <select value={lengthSource==='total'&&measuredLength?'total':runChoice?.id||''} onChange={e=>{const value=e.target.value;setLengthSource(value);if(value&&value!=='total')focusRun(value);}}><option value="">Choose a run</option>{measuredLength>0&&<option value="total">All runs for this work item · {measuredLength} LF</option>}{runs.map(run=><option key={run.id} value={run.id}>R{run.number} · {run.feet} LF · {work.find(w=>w.id===run.item)?.name||'Unavailable work item'} · {run.location}</option>)}</select></label>}
-   {!isLinearWorkItem(active)&&runChoice&&mode==='select-run'&&<small>Run R{runChoice.number}: {runChoice.feet} LF. Choose an LF work item to apply this length.</small>}
-   {!isLinearWorkItem(active)&&measuredLength>0&&<span>Measured: {measuredLength} LF. Set the work item quantity unit to LF to apply.</span>}
+
   </div>
   {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>{estimateDirty?'Save estimate & create and count':'Create and count'}</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing navigation">
@@ -378,11 +433,11 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    <label>File <select aria-label="Drawing file" value={file} onChange={e=>{setFile(Number(e.target.value));setPage(1);clearSelection();leaveRun();}}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>
    <label>Sheet <select value={page} onChange={e=>{setPage(Number(e.target.value));clearSelection();leaveRun();}}>{entry.files[file].sheets.map((s,i)=><option key={i} value={i+1}>{[s.number,s.title].filter(Boolean).join(' - ')||'Page '+(i+1)}</option>)}</select></label>
    <button type="button" onClick={fit} disabled={!dims}>Fit drawing</button><button type="button" onClick={()=>zoom(1.25)} disabled={!dims} aria-label="Zoom in">+</button><button type="button" onClick={()=>zoom(.8)} disabled={!dims} aria-label="Zoom out">−</button>
-   <label><input type="checkbox" checked={filter} onChange={e=>{setFilter(e.target.checked);clearSelection();leaveRun();}}/> Selected item only</label>
+   <label><input type="checkbox" checked={filter} onChange={e=>{setFilter(e.target.checked);clearSelection();leaveRun();setGroupEdit('');}}/> Selected item only</label>
   </div>
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
    <strong>Tools</strong>
-   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={id==='linear'?!item:!['pan','select','select-run'].includes(id)&&(!mutable||!item)} onClick={()=>{if(id!==mode){clearSelection();leaveRun();}setMode(id);}}>{name}</button>)}
+   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={id==='linear'?!item:!['pan','select','select-run'].includes(id)&&(!mutable||!item)} onClick={()=>{if(id!==mode){clearSelection();leaveRun();setGroupEdit('');}setMode(id);}}>{name}</button>)}
    <button type="button" disabled={!mutable||!history.past.length} onClick={()=>historyStep('undo')}>Undo</button>
    <button type="button" disabled={!mutable||!history.future.length} onClick={()=>historyStep('redo')}>Redo</button>
    <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+m.kind}</option>)}</select></label>
@@ -408,30 +463,9 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
     <span aria-live="polite">{selected.length} selected</span>
     {hasUnavailableSource&&<span>Some counters have no current work item. Choose Move to to reassign them.</span>}
    </div>
-   <div className="coverage-toolbar" role="group" aria-label="Edit selected counters">
-    <label>Move to <select disabled={!mutable||!selected.length} value={batch.item} onChange={e=>setBatch({...batch,item:e.target.value})}><option value="">Keep work item</option>{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}{w.drawingDraft?' (draft)':''}</option>)}</select></label>
-    <label>Color <select disabled={!mutable||!selected.length} value={batch.color} onChange={e=>setBatch({...batch,color:e.target.value})}><option value="">Keep color</option>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
-    <label>Counter shape <select disabled={!mutable||!selected.length} value={batch.markerShape} onChange={e=>setBatch({...batch,markerShape:e.target.value})}><option value="">Keep shape</option>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
-    <label>Counter size <select disabled={!mutable||!selected.length} value={batch.markerSize} onChange={e=>setBatch({...batch,markerSize:e.target.value})}><option value="">Keep size</option>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
-    <button type="button" disabled={!mutable||!modified} onClick={editSelection}>Apply edits</button>
-    <button type="button" disabled={!mutable||!selected.length} onClick={()=>{if(selected.length===1||window.confirm('Remove '+selected.length+' selected counters?'))removeSelection();}}>Remove selected</button>
-   </div>
+   {!groupEdit&&counterEditor}
   </>}
-  {mode==='select-run'&&<div className="coverage-toolbar coverage-group" role="group" aria-label="Edit linear run">
-   <label>Run <select value={pickedRun?.id||''} onChange={e=>focusRun(e.target.value)}><option value="">Choose or click a run</option>{runs.map(run=><option key={run.id} value={run.id}>R{run.number} · {run.feet} LF · {work.find(w=>w.id===run.item)?.name||'Unavailable work item'} · {run.location}</option>)}</select></label>
-   {pickedRun&&runEdit&&<>
-    <label>Move to work item <select disabled={!mutable} value={runEdit.item} onChange={e=>setRunEdit({...runEdit,item:e.target.value})}>{!work.some(w=>w.id===runEdit.item)&&<option value={runEdit.item}>Unavailable work item</option>}{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}</option>)}</select></label>
-    <label>Color <select disabled={!mutable} value={runEdit.color} onChange={e=>setRunEdit({...runEdit,color:e.target.value})}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
-    <label>Line type <select disabled={!mutable} value={runEdit.linePattern} onChange={e=>setRunEdit({...runEdit,linePattern:e.target.value})}>{LINE_PATTERNS.map(v=><option key={v}>{v}</option>)}</select></label>
-    <label>Thickness <select disabled={!mutable} value={runEdit.lineWeight} onChange={e=>setRunEdit({...runEdit,lineWeight:e.target.value})}>{Object.keys(LINE_WEIGHTS).map(v=><option key={v}>{v}</option>)}</select></label>
-    <label>Length <select disabled={!mutable} value={runEdit.basis} onChange={e=>setRunEdit({...runEdit,basis:e.target.value})}><option value="keep">Keep {showLength(pickedRun.measurement.distance,pickedRun.measurement.unit)}</option><option value="manual">Enter manually</option><option value="calibrated" disabled={!sheetScale}>Recalculate from sheet scale</option></select></label>
-    {runEdit.basis==='manual'&&<><label>Run length <input inputMode="decimal" size="6" value={runEdit.distance} onChange={e=>setRunEdit({...runEdit,distance:e.target.value})}/></label><label>Units <select value={runEdit.unit} onChange={e=>setRunEdit({...runEdit,unit:e.target.value})}><option value="ft">Feet</option><option value="m">Meters</option></select></label></>}
-    <button type="button" disabled={!mutable||!dims} onClick={editRun}>Apply run edits</button>
-    <button type="button" aria-pressed={movingRun} disabled={!mutable||!dims||!work.some(w=>w.id===pickedRun.item)} onClick={()=>setMovingRun(v=>!v)}>{movingRun?'Cancel move':'Reposition on sheet'}</button>
-    <button type="button" disabled={!mutable} onClick={()=>{change(marks.filter(m=>m.id!==pickedRun.id));leaveRun();setStatus('Run removed. Undo to bring it back, or save drawing marks.');}}>Delete R{pickedRun.runNumber}</button>
-    {movingRun&&<span>Click the new start point. The entire run moves without changing its length.</span>}
-   </>}
-  </div>}
+  {mode==='select-run'&&!groupEdit&&runEditor}
   {mode==='linear'&&<><div className="coverage-toolbar coverage-group" role="group" aria-label="Linear takeoff controls">
    <strong>Linear Takeoff</strong>
    <label>Trace <select value={lineMode} onChange={e=>setLineMode(e.target.value)}><option value="points">Point to point</option><option value="freehand">Freehand</option></select></label>
@@ -457,12 +491,50 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
     <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),(mode==='select'&&selectedSet.has(m.id))||(mode==='select-run'&&runId===m.id),view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
    </div>
   </div>{showTotals&&<aside id="drawing-takeoff-totals" className="drawing-totals-sidebar" aria-label="Takeoff totals by work item">
-   <header><strong>Takeoff totals</strong><button type="button" aria-label="Close takeoff totals" onClick={()=>setShowTotals(false)}>Close</button></header>
-   {summary.length===0?<p>No devices or runs marked yet.</p>:<ul>{summary.map(row=><li key={row.id}>
-    <strong>{row.title}</strong>
-    {row.count>0&&<div>Devices: <b>{row.sheetCount}</b> on this sheet · <b>{row.count}</b> in set</div>}
-    {row.runs>0&&<div>Length: <b>{showLength(row.sheetLength,lengthUnit)}</b> on this sheet · <b>{showLength(row.length,lengthUnit)}</b> in set</div>}
-   </li>)}</ul>}
+   <header><strong>Takeoff totals</strong><button type="button" aria-label="Close takeoff totals" onClick={closeTotals}>Close</button></header>
+   <div className="takeoff-bulk">
+    <label><input ref={selectAllRef} type="checkbox" checked={allChecked} disabled={!mutable||!summary.length} onChange={e=>setCheckedRows(e.target.checked?summary.map(row=>row.id):[])}/> Select all work items</label>
+    <small>Selection covers the whole drawing set. Applying replaces carried quantities.</small>
+    <div className="takeoff-row-actions">
+     <button type="button" disabled={!mutable||!onApplyQuantities||!selectedUpdates.length} onClick={()=>applyTotals(selectedUpdates,true)}>Apply selected to estimate</button>
+     <button type="button" disabled={!mutable||!selectedRows.length} onClick={()=>deleteRows(selectedRows)}>Delete selected marks</button>
+    </div>
+    {selectedRows.length>0&&<small>{selectedUpdates.length} of {selectedRows.length} selected can update. Unchanged, incompatible, or unavailable items are skipped.</small>}
+   </div>
+   {filter&&<button type="button" onClick={()=>{setFilter(false);setGroupEdit('');clearSelection();leaveRun();}}>Show all marks</button>}
+   {summary.length===0?<p>No devices or runs marked yet.</p>:<ul>{summary.map(row=>{
+    const target=work.find(w=>w.id===row.id),only=filter&&item===row.id,update=updateFor(row);
+    return <li key={row.id} data-isolated={only}>
+     <div className="takeoff-row-title">
+      <input type="checkbox" aria-label={'Select '+row.title} checked={checkedRows.includes(row.id)} disabled={!mutable} onChange={e=>setCheckedRows(previous=>e.target.checked?[...previous,row.id]:previous.filter(id=>id!==row.id))}/>
+      <button type="button" className="takeoff-isolate" aria-pressed={only} onClick={()=>isolate(row.id)}>{row.title}</button>
+     </div>
+     {row.count>0&&<div>Devices: <b>{row.sheetCount}</b> on this sheet · <b>{row.count}</b> in set</div>}
+     {row.runs>0&&<div>Length: <b>{showLength(row.sheetLength,lengthUnit)}</b> on this sheet · <b>{showLength(row.length,lengthUnit)}</b> in set</div>}
+     {target&&<small>{target.drawingDraft?'Draft':'Carried'}: {target.qty} {isLinearWorkItem(target)?'LF':'EA'}</small>}
+     {hasSavedDraft(row.id)&&<small>Resume saved edits in the estimate before applying totals here.</small>}
+     {target&&!isLinearWorkItem(target)&&!row.count&&<small>For material-only footage, link the run from its LF material line in the estimate.</small>}
+     <div className="takeoff-row-actions">
+      <button type="button" disabled={!mutable} aria-label={'Edit takeoff for '+row.title} onClick={()=>editTakeoffRow(row)}>Edit</button>
+      <button type="button" disabled={!mutable||!work.some(w=>w.id!==row.id)} aria-label={'Link takeoff marks for '+row.title} aria-expanded={linkRow===row.id} onClick={()=>{setLinkTarget('');setLinkRow(linkRow===row.id?'':row.id);}}>Link</button>
+      <button type="button" disabled={!mutable||!onApplyQuantities||!update} onClick={()=>applyTotals([update])}>{update?'Apply '+showLength(update.quantity,update.unit):'Apply total'}</button>
+      <button type="button" disabled={!mutable} aria-label={'Delete takeoff marks for '+row.title} onClick={()=>deleteRows([row])}>Delete</button>
+     </div>
+     {linkRow===row.id&&<div className="takeoff-inline-editor"><label>Link marks to <select value={linkTarget} onChange={e=>setLinkTarget(e.target.value)}><option value="">Choose a work item</option>{work.filter(w=>w.id!==row.id).map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}</option>)}</select></label><button type="button" disabled={!mutable||!linkTarget} onClick={()=>linkTakeoff(row.id)}>Link marks</button><small>Moves the device marks and runs to that work item without changing estimate quantities.</small></div>}
+     {groupEdit===row.id&&<div className="takeoff-inline-editor">
+      <div className="takeoff-row-actions">
+       {row.count>0&&<button type="button" aria-pressed={mode==='select'} onClick={()=>editTakeoffRow(row,false)}>Edit all {row.count} counters</button>}
+       {row.runs>0&&<button type="button" aria-pressed={mode==='select-run'} onClick={()=>editTakeoffRow(row,true)}>Edit runs</button>}
+       <button type="button" onClick={()=>{setGroupEdit('');clearSelection();leaveRun();}}>Done</button>
+      </div>
+      {mode==='select'&&counterEditor}{mode==='select-run'&&runEditor}
+     </div>}
+    </li>;
+   })}</ul>}
+   {active&&isLinearWorkItem(active)&&runs.length>0&&<div className="takeoff-inline-editor">
+    <label>Apply an individual run to {active.name||'the selected work item'} <select value={runChoice?.id||''} onChange={e=>setLengthSource(e.target.value)}><option value="">Choose a run</option>{runs.map(run=><option key={run.id} value={run.id}>R{run.number} · {run.feet} LF · {run.location}</option>)}</select></label>
+    {(()=>{const update=runChoice&&updateFor({id:item},runChoice.feet);return <button type="button" disabled={!mutable||!onApplyQuantities||!update} onClick={()=>applyTotals([update])}>Apply {runChoice?'R'+runChoice.number:'selected run'}</button>;})()}
+   </div>}
    {dirty&&<small>Includes unsaved marks.</small>}
   </aside>}</div>
  </section>;

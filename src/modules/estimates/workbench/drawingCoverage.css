@@ -36,3 +36,15 @@
 .drawing-totals-sidebar li>strong{overflow-wrap:anywhere}
 .drawing-totals-sidebar li>div{font-size:.81rem}
 @media(max-width:690px){.drawing-totals-sidebar{position:absolute;z-index:1;inset-block:0;inset-inline-end:0;width:min(76%,18rem);box-shadow:0 0 1rem #17253355}}
+.drawing-totals-sidebar{width:min(32%,22rem);min-width:15rem}
+.drawing-totals-sidebar .takeoff-bulk,.takeoff-inline-editor{margin:.45rem 0;padding:.45rem;border:1px solid #d9e1ea;border-radius:4px}
+.drawing-totals-sidebar .takeoff-row-actions{display:flex;flex-wrap:wrap;gap:.25rem;margin:.3rem 0}
+.drawing-totals-sidebar button{font-size:.78rem;padding:.2rem .4rem}
+.drawing-totals-sidebar label{display:flex;align-items:center;gap:.3rem}
+.drawing-totals-sidebar select{max-width:100%;min-width:0}
+.drawing-totals-sidebar small{display:block;margin:.22rem 0;color:#45566b}
+.drawing-totals-sidebar li[data-isolated=true]{background:#edf5ff}
+.takeoff-row-title{display:flex;align-items:center;gap:.3rem}
+.takeoff-row-title .takeoff-isolate{text-align:start;overflow-wrap:anywhere;font-size:.86rem;font-weight:700;flex:1;background:transparent;color:#174c88}
+.takeoff-inline-editor .coverage-toolbar{align-items:flex-start;justify-content:flex-start}
+@media(max-width:690px){.drawing-totals-sidebar{width:min(79%,20rem);min-width:0}}
