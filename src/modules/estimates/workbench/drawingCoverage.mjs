@@ -1,5 +1,21 @@
 import {drawingName} from './estimatePackage.mjs';
 export const COVERAGE_COLORS=['#cd2739','#2164bd','#16855c','#ad6b00','#733fc7'];
+export const COUNTER_SHAPES=['Circle','Square','Diamond','Triangle','X'];
+export const COUNTER_SIZES={ 'Extra small':4, Small:6, Medium:8, Large:12, 'Extra large':16 };
+export function counterStyle(mark={}){
+ return {
+  markerShape:COUNTER_SHAPES.includes(mark.markerShape)?mark.markerShape:'Circle',
+  markerSize:Object.hasOwn(COUNTER_SIZES,mark.markerSize)?mark.markerSize:'Medium'
+ };
+}
+export function restyleSheetCounters(marks,item,file,page,style){
+ const next=counterStyle(style);
+ return marks.map(m=>{
+  if(m.kind!=='marker'||m.item!==item||m.file!==file||m.page!==page)return m;
+  const previous=counterStyle(m);
+  return previous.markerShape===next.markerShape&&previous.markerSize===next.markerSize?m:{...m,...next};
+ });
+}
 const clip=value=>Math.round(Math.min(1,Math.max(0,value))*1000000)/1000000;
 export function normalizedPoint(clientX,clientY,rect){
  return [clip((clientX-rect.left)/rect.width),clip((clientY-rect.top)/rect.height)];
