@@ -101,16 +101,21 @@ export function zipFiles(entries){
  return new Blob([...parts,...central,end],{type:'application/zip'});
 }
 const sha=async bytes=>Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+export function includeEstimateReports(document,approved=false){
+ return approved||document?.blankSlateVersion!==1||(document.entries||[]).some(e=>e.items?.length);
+}
 export async function buildEstimatePackage({drawings,date,estimateId,version,saveRevision,proposal,breakdown}){
  if(!drawings.length||drawings.length>MAX_BASIS_FILES||drawings.reduce((n,d)=>n+d.bytes.length,0)>MAX_BASIS_BYTES||drawings.reduce((n,d)=>n+d.sheets.length,0)>MAX_BASIS_PAGES)throw Error('Package limit: 8 PDFs, 15 MiB total, and 200 pages.');
- const client=[{name:'Proposal.pdf',bytes:proposal}], originals=[],manifest=[];
+ if(Boolean(proposal)!==Boolean(breakdown))throw Error('Provide both estimate PDFs or save a drawings-only package.');
+ const drawingsOnly=!proposal;
+ const client=drawingsOnly?[]:[{name:'Proposal.pdf',bytes:proposal}], originals=[],manifest=[];
  for(const [i,drawing] of drawings.entries()){
   const name=drawingName(drawing.name),unique=String(i+1).padStart(2,'0')+' - '+name;
   const stamped=await stampDrawing(drawing,date);
   client.push({name:'Stamped drawings/'+unique,bytes:stamped});
   originals.push({name:'Original drawings/'+unique,bytes:drawing.bytes});
-  manifest.push({name,originalSha256:await sha(drawing.bytes),stampedSha256:await sha(stamped),sourceDocumentId:drawing.sourceDocumentId||null,sheets:drawing.sheets});
+  manifest.push({name,originalSha256:await sha(drawing.bytes),stampedSha256:await sha(stamped),sourceDocumentId:drawing.sourceDocumentId||null,sheets:drawing.sheets,...(drawingsOnly?{drawingsOnly:true}:{})});
  }
- const note=utf.encode(JSON.stringify({estimateId,estimateVersion:version,savedRevision:saveRevision,packageDate:date,drawings:manifest},null,2));
- return {customer:zipFiles(client),internal:zipFiles([...client,...originals,{name:'Internal breakdown.pdf',bytes:breakdown},{name:'Drawing basis manifest.json',bytes:note}]),manifest};
+ const note=utf.encode(JSON.stringify({estimateId,estimateVersion:version,savedRevision:saveRevision,packageDate:date,drawingsOnly,drawings:manifest},null,2));
+ return {customer:zipFiles(client),internal:zipFiles([...client,...originals,...(drawingsOnly?[]:[{name:'Internal breakdown.pdf',bytes:breakdown}]),{name:'Drawing basis manifest.json',bytes:note}]),manifest};
 }

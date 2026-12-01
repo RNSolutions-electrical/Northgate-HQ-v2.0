@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PDFDocument,degrees} from 'pdf-lib';
 import {getDocument} from 'pdfjs-dist/legacy/build/pdf.mjs';
-import {buildEstimatePackage,drawingName,inspectDrawing,sheetSuggestion,stampDrawing,zipFiles} from './estimatePackage.mjs';
+import {buildEstimatePackage,includeEstimateReports,drawingName,inspectDrawing,sheetSuggestion,stampDrawing,zipFiles} from './estimatePackage.mjs';
 async function fixture(){
  const doc=await PDFDocument.create();
  for(const angle of [0,90,180,270]){
@@ -63,4 +63,21 @@ test('does not infer ambiguous title blocks or permit archive traversal',async()
  assert.equal(drawingName('../public.pdf'),'public.pdf');
  assert.throws(()=>zipFiles([{name:'../private',bytes:new Uint8Array()}]),/package path/);
  await assert.rejects(inspectDrawing(new File(['oops'],'bad.pdf'),null),/valid PDF/);
+});
+
+test('empty Default estimates and unincluded drafts can save a drawing basis without estimate PDFs',async()=>{
+ const document={blankSlateVersion:1,entries:[{items:[]}],blankWorkDrafts:[{item:{name:'For takeoff'}}]};
+ assert.equal(includeEstimateReports(document),false);
+ assert.equal(includeEstimateReports({...document,entries:[{items:[{}]}]}),true);
+ assert.equal(includeEstimateReports(document,true),true);
+ const original=await fixture(),drawing=await inspectDrawing(new File([original],'Start.pdf'),null);
+ const opts={drawings:[drawing],date:'2026-11-30',estimateId:'test',version:1,saveRevision:1};
+ const pack=await buildEstimatePackage(opts);
+ assert.equal(pack.manifest[0].drawingsOnly,true);
+ const ext=entries(await pack.customer.arrayBuffer()),inside=entries(await pack.internal.arrayBuffer());
+ assert.deepEqual([...ext.keys()],['Stamped drawings/01 - Start.pdf']);
+ assert.deepEqual([...inside.keys()],['Stamped drawings/01 - Start.pdf','Original drawings/01 - Start.pdf','Drawing basis manifest.json']);
+ assert.deepEqual(inside.get('Original drawings/01 - Start.pdf'),original);
+ assert.equal(JSON.parse(new TextDecoder().decode(inside.get('Drawing basis manifest.json'))).drawingsOnly,true);
+ await assert.rejects(buildEstimatePackage({...opts,proposal:Uint8Array.of(1)}),/both estimate PDFs/);
 });
