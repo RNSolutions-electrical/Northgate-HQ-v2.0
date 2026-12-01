@@ -1,41 +1,48 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
-import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
-const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices']];
+import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,editCounter,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
+const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter']];
 const read = r=>{if(r.error)throw Error(r.error.message);return r.data;};
 const startView={x:0,y:0,scale:1};
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const boundScale=n=>Math.max(.15,Math.min(8,n));
-function overlay(mark,dims){
+function overlay(mark,dims,number,selected,screenScale=1){
  const [first,last]=[mark.points[0],mark.points.at(-1)],c=mark.color,[ax,ay]=first.map(v=>v*1000),[bx,by]=last.map(v=>v*1000);
  if(mark.kind==='marker'){
   const {markerShape,markerSize}=counterStyle(mark),r=COUNTER_SIZES[markerSize];
   const narrow=dims?Math.min(dims.width,dims.height):1;
   const sx=dims?narrow/dims.width:1,sy=dims?narrow/dims.height:1;
+  const font=Math.max(11/Math.max(.01,narrow*screenScale/1000),r*1.18);
   const fill={fill:c,fillOpacity:.78,stroke:'#fff',strokeWidth:Math.max(1,r/4),strokeLinejoin:'round'};
   return <g key={mark.id} data-counter-shape={markerShape} data-counter-size={markerSize} transform={'translate('+ax+' '+ay+') scale('+sx+' '+sy+')'}>
+   {selected&&<circle r={r+4} fill="none" stroke="#1479f5" strokeWidth="2.5"/>}
    {markerShape==='Circle'&&<circle r={r} {...fill}/>}
    {markerShape==='Square'&&<rect x={-r} y={-r} width={2*r} height={2*r} {...fill}/>}
    {markerShape==='Diamond'&&<polygon points={`0,${-r} ${r},0 0,${r} ${-r},0`} {...fill}/>}
    {markerShape==='Triangle'&&<polygon points={`0,${-r} ${r},${r} ${-r},${r}`} {...fill}/>}
    {markerShape==='X'?<g fill="none" strokeLinecap="round"><path d={`M${-r} ${-r} L${r} ${r} M${-r} ${r} L${r} ${-r}`} stroke="#fff" strokeWidth={r*.65}/><path d={`M${-r} ${-r} L${r} ${r} M${-r} ${r} L${r} ${-r}`} stroke={c} strokeWidth={r*.38}/></g>:<circle r={r/4} fill="#fff"/>}
+   {number&&<text className="coverage-count-label" x={r+3/Math.max(.01,narrow*screenScale/1000)} y={-r*.65} fontSize={font} strokeWidth={font*.3}>{number}</text>}
   </g>;
  }
  if(mark.kind==='rectangle')return <rect key={mark.id} x={Math.min(ax,bx)} y={Math.min(ay,by)} width={Math.abs(ax-bx)} height={Math.abs(ay-by)} stroke={c} strokeWidth="2" fill={c} fillOpacity=".10" vectorEffect="non-scaling-stroke"/>;
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,onBack,onApplyCount,onDirty,onSaved}){
- const work=useMemo(()=>estimate.document.entries.flatMap(e=>e.items),[estimate]);
+export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,onBack,onApplyCount,onCreateWorkItem,onDirty,onSaved}){
+ const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const [item,setItem]=useState(work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState('pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
+ const [selectedId,setSelectedId]=useState(''),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
  const [style,setStyle]=useState(()=>counterStyle());
- const [doc,setDoc]=useState(null),[dims,setDims]=useState(null),[marks,setMarks]=useState([]),[working,setWorking]=useState(null);
- const [error,setError]=useState(''),[status,setStatus]=useState(''),[revision,setRevision]=useState(null),[dirty,setDirty]=useState(false),[busy,setBusy]=useState(false);
+ const [doc,setDoc]=useState(null),[dims,setDims]=useState(null),[history,setHistory]=useState({past:[],marks:[],future:[]}),[savedMarks,setSavedMarks]=useState(null),[working,setWorking]=useState(null);
+ const [error,setError]=useState(''),[status,setStatus]=useState(''),[revision,setRevision]=useState(null),[busy,setBusy]=useState(false);
  const [view,setView]=useState(startView),viewRef=useRef(startView), archive=useRef(null),pane=useRef(null),stage=useRef(null),canvas=useRef(null);
  const pointers=useRef(new Map()),gesture=useRef(null), initial=useRef(null);
+ const marks=history.marks,dirty=savedMarks!==null&&marks!==savedMarks;
+ const sequence=useMemo(()=>counterSequence(marks),[marks]);
  const active=work.find(w=>w.id===item),mutable=!readOnly&&!busy&&revision!==null;
  const counts=countsFor(marks,item,file,page);
  const visible=marks.filter(m=>m.file===file&&m.page===page&&(!filter||m.item===item));
  const localMarks=visible.filter(m=>m.item===item);
+ const selected=mode==='select'?visible.find(m=>m.id===selectedId&&m.kind==='marker'):null;
  const canRestyle=localMarks.some(m=>{const prior=counterStyle(m);return m.kind==='marker'&&(prior.markerShape!==style.markerShape||prior.markerSize!==style.markerSize);});
  const position=(next)=>{viewRef.current=next;setView(next);};
  function fit(){
@@ -52,7 +59,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  useEffect(()=>{
   let live=true;
   client().then(db=>db.from('estimate_drawing_coverage').select('revision,marks').eq('package_id',entry.id).maybeSingle())
-   .then(result=>{if(live){const r=read(result);setRevision(r?.revision??0);setMarks(r?.marks||[]);}})
+   .then(result=>{if(live){const r=read(result);const loaded=r?.marks||[];setRevision(r?.revision??0);setHistory({past:[],marks:loaded,future:[]});setSavedMarks(loaded);}})
    .catch(e=>{if(live)setError(e.message);});
   return()=>{live=false;};
  },[client,entry.id]);
@@ -84,20 +91,35 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   })().catch(e=>{if(live)setError(e.message);});
   return()=>{live=false;rendering?.cancel();};
  },[doc,page]);
- useEffect(()=>{if(dims)fit();},[dims]);
+ useEffect(()=>{
+  const el=pane.current;if(!el||!dims)return;
+  fit();
+  const observer=new ResizeObserver(()=>fit());
+  observer.observe(el);return()=>observer.disconnect();
+ },[dims]);
  useEffect(()=>{
   const el=pane.current;
   function wheel(e){if(!stage.current)return;e.preventDefault();zoom(Math.exp(-Math.max(-90,Math.min(90,e.deltaY))*.0045),e.clientX,e.clientY);}
   el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel);
  },[]);
  useEffect(()=>{onDirty(dirty);return()=>onDirty(false);},[dirty,onDirty]);
- function change(next){setMarks(next);setDirty(true);setStatus('');}
- function undoLastMark(){
-  const last=localMarks.at(-1);
-  if(!mutable||!last)return;
-  change(marks.filter(m=>m.id!==last.id));
-  // Move focus before the last undo can disable the button.
-  pane.current?.focus({preventScroll:true});
+ function change(next){setHistory(h=>changeMarkHistory(h,'change',next));setStatus('');}
+ function historyStep(type){
+  setHistory(h=>changeMarkHistory(h,type));setStatus('');pane.current?.focus({preventScroll:true});
+ }
+ function pickCounter(id){
+  const mark=visible.find(m=>m.id===id&&m.kind==='marker');
+  setSelectedId(mark?.id||'');
+  if(mark){setItem(mark.item);setStyle(counterStyle(mark));setColor(mark.color);}
+ }
+ async function createWork(e){
+  e.preventDefault();if(!mutable||!onCreateWorkItem||!newName.trim())return;
+  await op(async()=>{
+   const id=await onCreateWorkItem(newName);
+   setItem(id);setSelectedId('');setMode('count');setNewOpen(false);setNewName('');
+   setStatus('Work item draft created. Add pricing in the estimate when ready.');
+   pane.current?.focus({preventScroll:true});
+  });
  }
  function pdown(e){
   if(!dims||e.button>1)return;
@@ -108,7 +130,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   const hit=stage.current.getBoundingClientRect(),inside=hit.width>0&&xy[0]>=hit.left&&xy[0]<=hit.right&&xy[1]>=hit.top&&xy[1]<=hit.bottom;
   if(pointers.current.size===1){
    initial.current=[...xy];
-   gesture.current={kind:mutable&&item&&inside&&e.button===0?mode:'pan',button:e.button,point:normalizedPoint(...xy,hit),last:xy,far:false,pinched:false,trace:[]};
+   gesture.current={kind:inside&&e.button===0&&(mode==='select'||(mutable&&item))?mode:'pan',button:e.button,point:normalizedPoint(...xy,hit),last:xy,far:false,pinched:false,trace:[]};
   }else{if(gesture.current)gesture.current.pinched=true;setWorking(null);}
  }
  function pmove(e){
@@ -123,8 +145,8 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
    return;
   }
   const hit=stage.current.getBoundingClientRect(),pt=normalizedPoint(...xy,hit),travel=distance(xy,initial.current);
-  if(g.kind==='pan'||g.pinched||(g.kind==='count'&&(g.far||travel>6))){
-   if(g.kind==='count'&&!g.far&&!g.pinched)move(xy[0]-initial.current[0],xy[1]-initial.current[1]);else move(xy[0]-old[0],xy[1]-old[1]);
+  if(g.kind==='pan'||(g.kind==='select'&&(g.far||travel>6))||g.pinched||(g.kind==='count'&&(g.far||travel>6))){
+   if((g.kind==='count'||g.kind==='select')&&!g.far&&!g.pinched)move(xy[0]-initial.current[0],xy[1]-initial.current[1]);else move(xy[0]-old[0],xy[1]-old[1]);
    g.far=true;
   }else if(g.kind==='rectangle'||g.kind==='highlight'){
    if(g.kind==='highlight'&&g.trace.length<238&&distance(xy,g.last)>=3){g.trace.push(pt);g.last=xy;}
@@ -136,8 +158,13 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   pointers.current.delete(e.pointerId);
   if(!g||pointers.current.size)return;
   gesture.current=null;setWorking(null);
-  if(canceled||!mutable||g.pinched||!item||!dims)return;
+  if(canceled||g.pinched||!dims)return;
   const xy=[e.clientX,e.clientY],travel=distance(xy,initial.current);
+  if(g.kind==='select'){
+   if(!g.far&&travel<=6)pickCounter(nearestCounter(visible,...xy,stage.current.getBoundingClientRect(),sequence));
+   return;
+  }
+  if(!mutable||!item)return;
   const kind=pointerIntent(g.kind,g.far?7:travel,1,g.button);
   if(kind==='pan'||(kind!=='marker'&&travel<6))return;
   const endpoint=normalizedPoint(...xy,stage.current.getBoundingClientRect());
@@ -154,7 +181,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  async function save(){
   const db=await client();
   const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:marks}));
-  setRevision(v);setDirty(false);onSaved?.();
+  setRevision(v);setSavedMarks(marks);onSaved?.();
  }
  async function op(fn){
   setError('');setBusy(true);
@@ -162,39 +189,51 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  }
  return <section className="coverage-controls">
   <div className="coverage-toolbar">
-   <button type="button" onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
-   <label>Drawing <select value={file} onChange={e=>{setFile(Number(e.target.value));setPage(1);}}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>
-   <label>Sheet <select value={page} onChange={e=>setPage(Number(e.target.value))}>{entry.files[file].sheets.map((s,i)=><option key={i} value={i+1}>{[s.number,s.title].filter(Boolean).join(' - ')||'Page '+(i+1)}</option>)}</select></label>
+   <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
+   <label>Drawing <select value={file} onChange={e=>{setFile(Number(e.target.value));setPage(1);setSelectedId('');}}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>
+   <label>Sheet <select value={page} onChange={e=>{setPage(Number(e.target.value));setSelectedId('');}}>{entry.files[file].sheets.map((s,i)=><option key={i} value={i+1}>{[s.number,s.title].filter(Boolean).join(' - ')||'Page '+(i+1)}</option>)}</select></label>
    <button type="button" onClick={fit} disabled={!dims}>Fit drawing</button><button type="button" onClick={()=>zoom(1.25)} disabled={!dims} aria-label="Zoom in">+</button><button type="button" onClick={()=>zoom(.8)} disabled={!dims} aria-label="Zoom out">−</button>
   </div>
   <div className="coverage-toolbar">
-   <label>Work item <select value={item} onChange={e=>setItem(e.target.value)}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}</option>)}</select></label>
-   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={id!=='pan'&&(!mutable||!item)} onClick={()=>setMode(id)}>{name}</button>)}
-   <label>Color <select value={color} onChange={e=>setColor(e.target.value)}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{['Red','Blue','Green','Amber','Purple'][i]}</option>)}</select></label>
-   <label><input type="checkbox" checked={filter} onChange={e=>setFilter(e.target.checked)}/> Show only selected work item</label>
+   <label>Work item <select value={item} onChange={e=>{setItem(e.target.value);setSelectedId('');}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
+   {onCreateWorkItem&&<button type="button" disabled={!mutable} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
+   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={!['pan','select'].includes(id)&&(!mutable||!item)} onClick={()=>{if(mode==='select'&&id!=='select')setSelectedId('');setMode(id);}}>{name}</button>)}
+   <label><input type="checkbox" checked={filter} onChange={e=>setFilter(e.target.checked)}/> Selected item only</label>
   </div>
-  {mode==='count'&&<div className="coverage-toolbar" role="group" aria-label="Counter appearance">
-   <label>Counter shape <select value={style.markerShape} onChange={e=>setStyle({...style,markerShape:e.target.value})}>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
-   <label>Counter size <select value={style.markerSize} onChange={e=>setStyle({...style,markerSize:e.target.value})}>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
-   <button type="button" disabled={!mutable||!canRestyle} onClick={()=>{change(restyleSheetCounters(marks,item,file,page,style));pane.current?.focus({preventScroll:true});}}>Restyle this item’s counters on this sheet</button>
+  {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>Create and count</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
+  {(mode==='count'||mode==='select'||mode==='rectangle'||mode==='highlight')&&<div className="coverage-toolbar" role="group" aria-label="Mark appearance">
+   {mode==='select'&&<label>Counter <select value={selected?.id||''} onChange={e=>pickCounter(e.target.value)}><option value="">Choose or click a counter</option>{visible.filter(m=>m.kind==='marker').map(m=><option key={m.id} value={m.id}>#{sequence.get(m.id)} · {work.find(i=>i.id===m.item)?.name||'Unavailable work item'}</option>)}</select></label>}
+   {(mode==='count'||modesCanEdit())&&<>
+    <label>Color <select value={color} onChange={e=>setColor(e.target.value)}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{['Red','Blue','Green','Amber','Purple'][i]}</option>)}</select></label>
+    {(mode==='count'||mode==='select')&&<>
+     <label>Counter shape <select value={style.markerShape} onChange={e=>setStyle({...style,markerShape:e.target.value})}>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
+     <label>Counter size <select value={style.markerSize} onChange={e=>setStyle({...style,markerSize:e.target.value})}>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
+    </>}
+   </>}
+   {mode==='count'&&<button type="button" disabled={!mutable||!canRestyle} onClick={()=>{change(restyleSheetCounters(marks,item,file,page,style));pane.current?.focus({preventScroll:true});}}>Restyle item on this sheet</button>}
+   {mode==='select'&&selected&&<>
+    <button type="button" disabled={!mutable||!active} onClick={()=>{change(editCounter(marks,selected.id,style,color));pane.current?.focus({preventScroll:true});}}>Apply to counter #{sequence.get(selected.id)}</button>
+    <button type="button" disabled={!mutable} onClick={()=>{change(marks.filter(m=>m.id!==selected.id));setSelectedId('');pane.current?.focus({preventScroll:true});}}>Remove counter #{sequence.get(selected.id)}</button>
+   </>}
   </div>}
-  <p className="coverage-hint">Click the drawing to focus it. WASD or arrow keys pan. Scroll to zoom at the pointer. In count mode a short click or tap places a marker; a drag or two-finger gesture never counts.</p>
+  <div className="coverage-toolbar">
+   <button type="button" disabled={!mutable||!history.past.length} onClick={()=>historyStep('undo')}>Undo</button>
+   <button type="button" disabled={!mutable||!history.future.length} onClick={()=>historyStep('redo')}>Redo</button>
+   <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):i+1+'. '+m.kind}</option>)}</select></label>
+   <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
+   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total);})}>Apply {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>
+   <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
+   <p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>
+  </div>
+  {error&&<p className="coverage-hint" role="alert">{error}</p>}{!error&&status&&<p className="coverage-hint" role="status">{status}</p>}
+  <p className="coverage-hint">WASD or arrows pan; scroll zooms. Count adds markers; Select edits them. Marks are internal.</p>
   <div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
    onKeyDown={e=>{const d=navigationDelta(e);if(d){e.preventDefault();move(...d);}}} onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
    <div ref={stage} className="coverage-sheet" style={{width:dims?.width??1,height:dims?.height??1,transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')',visibility:dims?'visible':'hidden'}}>
     <canvas ref={canvas} aria-label={'Drawing page '+page}/>
-    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims))}{working&&overlay(working,dims)}</svg>
+    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),m.id===selected?.id,view.scale))}{working&&overlay(working,dims)}</svg>
    </div>
   </div>
-  <div className="coverage-toolbar">
-   <p aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · Carried quantity: {active?.qty??'—'}</p>
-   <button type="button" disabled={!mutable||!localMarks.length} onClick={undoLastMark}>Undo last mark on sheet</button>
-   <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>change(marks.filter(m=>m.id!==e.target.value))}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{i+1}. {m.kind} ({Math.round(m.points[0][0]*100)}%, {Math.round(m.points[0][1]*100)}%)</option>)}</select></label>
-   <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
-   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total);})}>Apply {counts.total} to estimate quantity</button>
-  </div>
-  <p>Marks are internal. They do not set the work item’s completion status or appear in either ZIP.</p>
-  <div><button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download internal count summary CSV</button></div>
-  {error&&<p role="alert">{error}</p>}{status&&<p role="status">{status}</p>}
  </section>;
+ function modesCanEdit(){return mode==='rectangle'||mode==='highlight'||!!selected;}
 }

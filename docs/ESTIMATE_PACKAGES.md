@@ -50,3 +50,15 @@ The internal count summary CSV in the viewer records count by sheet, total
 markers by work item, current carried quantity, and the drawing basis. Save
 markers first. The report is separate from frozen ZIPs and is never included in
 the customer download.
+
+## Selecting and editing counters
+
+Counters show a sequence number for their work item across the drawing set.
+In **Select counter**, click a marker or choose it from the Counter menu, then
+apply shape, size, or color to that marker. **Undo** and **Redo** step through
+changes in the current viewer session. Save drawing marks to retain the result.
+
+**New work item** saves an unincluded work draft to the same estimate and
+selects it for counting. It uses Default Workbench's draft workflow and does
+not enter the proposal or totals until completed and included. Applying a
+drawing count to a draft changes the draft quantity, not the proposal.

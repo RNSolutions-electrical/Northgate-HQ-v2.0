@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {counterStyle,restyleSheetCounters,COUNTER_SIZES,normalizedPoint,drawingCountCsv,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive} from './drawingCoverage.mjs';
+import {counterSequence,workItemsForDrawing,createDrawingWorkDraft,editCounter,nearestCounter,changeMarkHistory,counterStyle,restyleSheetCounters,COUNTER_SIZES,normalizedPoint,drawingCountCsv,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive} from './drawingCoverage.mjs';
 import {zipFiles} from './estimatePackage.mjs';
 
 test('a tap counts once, never a drag, pinch or non-count gesture',()=>{
@@ -55,4 +55,47 @@ test('restyling changes only the chosen item’s counters on this sheet, without
  assert.ok(next.slice(1).every((m,i)=>m===marks[i+1]));
  assert.deepEqual(countsFor(next,'a',0,2),countsFor(marks,'a',0,2));
  assert.equal(mark.markerShape,undefined);
+});
+
+
+test('sequence is per work item across sheets and unaffected by non-counter marks',()=>{
+ const marks=[{id:'a1',item:'a',page:3,kind:'marker'},{id:'r',item:'a',kind:'rectangle'},{id:'b1',item:'b',kind:'marker'},{id:'a2',item:'a',page:1,kind:'marker'}];
+ assert.deepEqual([...counterSequence(marks)],[['a1',1],['b1',1],['a2',2]]);
+});
+
+test('selecting and editing an existing counter preserves its coordinates and total',()=>{
+ const mark={id:'one',item:'a',file:0,page:1,kind:'marker',points:[[.5,.25]],color:'#cd2739'};
+ const rect={width:800,height:400,left:20,top:10};
+ assert.equal(nearestCounter([mark],420,110,rect,counterSequence([mark])),'one');
+ assert.equal(nearestCounter([mark],425,106,rect,counterSequence([mark])),'one');
+ assert.equal(nearestCounter([mark],520,120,rect,counterSequence([mark])),undefined);
+ const revised=editCounter([mark],'one',{markerShape:'Square',markerSize:'Large'},'#2164bd');
+ assert.equal(revised[0].color,'#2164bd');
+ assert.strictEqual(revised[0].points,mark.points);
+ assert.deepEqual(countsFor(revised,'a',0,1),countsFor([mark],'a',0,1));
+});
+
+test('undo and redo restore state, while a new action clears redo',()=>{
+ const initial=[],first=['first'],second=['first','second'];
+ let h={past:[],marks:initial,future:[]};
+ h=changeMarkHistory(h,'change',first);
+ h=changeMarkHistory(h,'change',second);
+ h=changeMarkHistory(h,'undo');assert.strictEqual(h.marks,first);
+ h=changeMarkHistory(h,'undo');assert.strictEqual(h.marks,initial);
+ h=changeMarkHistory(h,'redo');assert.strictEqual(h.marks,first);
+ h=changeMarkHistory(h,'change',['third']);assert.deepEqual(h.future,[]);
+});
+
+test('a quick drawing item uses the work draft workflow and is not included or priced',()=>{
+ const original={blankSlateVersion:1,entries:[{id:'e',items:[{id:'x',name:'Existing',qty:7}]}],rate:95,materialMarkup:25};
+ const draft=createDrawingWorkDraft(original,'  Break-room receptacles  ','new');
+ assert.deepEqual(draft.entries,original.entries);
+ assert.equal(original.blankWorkDrafts,undefined);
+ assert.equal(draft.blankWorkDrafts[0].item.name,'Break-room receptacles');
+ assert.equal(draft.blankWorkDrafts[0].item.laborRateOverride,95);
+ assert.equal(workItemsForDrawing(draft).at(-1).drawingDraft,true);
+ const applied=applyDrawingCount(draft,'new',14);
+ assert.equal(applied.blankWorkDrafts[0].item.qty,14);
+ assert.equal(draft.blankWorkDrafts[0].item.qty,1);
+ assert.throws(()=>createDrawingWorkDraft(original,'  ','new'));
 });

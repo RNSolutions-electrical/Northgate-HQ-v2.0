@@ -8,3 +8,15 @@
 .coverage-viewport[data-mode=count],.coverage-viewport[data-mode=rectangle],.coverage-viewport[data-mode=highlight]{cursor:crosshair}
 .coverage-sheet{position:absolute;top:0;left:0;transform-origin:top left;pointer-events:none;background:#fff}
 .coverage-sheet canvas,.coverage-sheet svg{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.estimate-coverage-dialog[open]{box-sizing:border-box;display:flex;flex-direction:column;gap:.35rem;height:96dvh;max-height:96dvh!important;padding:.75rem}
+.estimate-coverage-dialog>h2{margin:0;font-size:1rem}
+.estimate-coverage-dialog .coverage-controls{display:flex;flex-direction:column;flex:1;min-height:0;gap:.3rem}
+.estimate-coverage-dialog .coverage-toolbar{flex:none;gap:.22rem .45rem;font-size:.82rem}
+.estimate-coverage-dialog .coverage-toolbar button,.estimate-coverage-dialog .coverage-toolbar select,.estimate-coverage-dialog .coverage-toolbar input:not([type=checkbox]){font-size:inherit;min-height:0;padding:.25rem .4rem;margin:0}
+.estimate-coverage-dialog .coverage-toolbar label{display:inline-flex;align-items:center;gap:.3rem}
+.estimate-coverage-dialog .coverage-toolbar select{max-width:min(200px,46vw)}
+.estimate-coverage-dialog .coverage-counts,.estimate-coverage-dialog .coverage-hint{margin:0;font-size:.78rem}
+.estimate-coverage-dialog .coverage-viewport{flex:1;min-height:48px;height:auto}
+.coverage-viewport[data-mode=select]{cursor:pointer}
+.coverage-count-label{font-weight:800;fill:#172533;stroke:#fff;stroke-linejoin:round;paint-order:stroke}
+@media(max-width:600px){.estimate-coverage-dialog[open]{width:calc(100% - 12px)!important;padding:.45rem}.estimate-coverage-dialog .coverage-toolbar{gap:.2rem .35rem}}
