@@ -99,7 +99,10 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
  }
  return <dialog ref={dialog} className={coverage?'estimate-coverage-dialog':undefined} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  <h2 id="estimate-package-title">Estimate packages</h2>
+  {coverage?<div className="coverage-toolbar" style={{justifyContent:'space-between'}}>
+   <h2 id="estimate-package-title" style={{margin:0,fontSize:'1rem'}}>Drawing coverage</h2>
+   <button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button>
+  </div>:<h2 id="estimate-package-title">Estimate packages</h2>}
   {coverage?<EstimateDrawingCoverage key={coverage.id} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onDirty={setCoverageDirty} onApplyCount={onApplyCount} onCreateWorkItem={onCreateWorkItem} onSaved={onCoverageSaved}/>:<>
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>
@@ -132,6 +135,6 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    <button type="button" disabled={busy} onClick={()=>setCoverage(entry)}>Open drawing coverage</button>
   </div>):<p>No saved packages for this estimate version.</p>}
   </>}
-  <p><button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button></p>
+  {!coverage&&<p><button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button></p>}
  </dialog>;
 }
