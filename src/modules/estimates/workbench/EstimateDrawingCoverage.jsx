@@ -227,7 +227,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   <div className="coverage-toolbar coverage-actions" role="group" aria-label="Package actions">
    <h2 id="estimate-package-title">Drawing coverage</h2>
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
-   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>
+   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);if(active.drawingDraft){setStatus('Draft quantity updated to '+counts.total+'.');pane.current?.focus({preventScroll:true});}})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>
    <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
    <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
