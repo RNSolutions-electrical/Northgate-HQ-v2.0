@@ -25,7 +25,7 @@ import {EstimateHandoff} from './EstimateHandoff.jsx';
 import {exportDraftProposalPdf,exportApprovedProposalPdf,exportInternalEstimateReviewPdf,exportInternalEstimateAuditPdf} from './proposalPdf.mjs';
 import EstimateExportDialog from './EstimateExportDialog.jsx';
 import {downloadFile} from './exports.mjs';
-import {supplierRfqRows,supplierRfqCsv,supplierRfqPdf} from './supplierRfq.mjs';
+import {supplierRfqRows,supplierRfqCsv,supplierRfqPdf,prepareSupplierRfqRows} from './supplierRfq.mjs';
 import PdfPreviewOverlay from '../../../components/ui/PdfPreviewOverlay.jsx';
 import logoUrl from './northgate-group-logo.jpg';
 import EstimateSummary from './EstimateSummary.jsx';
@@ -119,13 +119,18 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
    await persistDraft(transform);
   }
  }));
+ const [supplierDetails,setSupplierDetails]=useState(()=>new Map());
+ function getSupplierRows(){
+  if(data.approvedAt&&!approvedSnapshot?.workbench_document)throw Error('The approved Workbench snapshot is unavailable. Reopen the estimate and try again.');
+  return supplierRfqRows(approvedSnapshot?.workbench_document||data,catalogue);
+ }
+ function setSupplierDetail(key,patch){setSupplierDetails(previous=>new Map(previous).set(key,{...previous.get(key),...patch}));}
  function openExport(options){if(options?.totalOnly)return exportProposal({totalOnly:true});setExportDialog(true);}
  async function exportProposal({totalOnly=false,internal=false,audit=false,rfqFormat,depth,sections,entryKeys,costs,notes}={}){
   setExportDialog(false);setBusy(true);setError('');
   try{
    if(rfqFormat){
-    if(data.approvedAt&&!approvedSnapshot?.workbench_document)throw Error('The approved Workbench snapshot is unavailable. Reopen the estimate and try again.');
-    const rows=supplierRfqRows(approvedSnapshot?.workbench_document||data,catalogue);
+    const rows=prepareSupplierRfqRows(getSupplierRows(),supplierDetails);
     if(rfqFormat==='csv')downloadFile(supplierRfqCsv(rows),'text/csv;charset=utf-8','northgate-supplier-material-request.csv');
     else setPreview({bytes:await supplierRfqPdf(rows),filename:'northgate-supplier-material-request.pdf',title:'Supplier material pricing request'});
    }else if(audit||internal){
@@ -177,6 +182,6 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
  <Discount label="Whole-estimate discount" value={data.estimateDiscount} onChange={value=>update(d=>{d.estimateDiscount=value;})}/></fieldset>
  <p>Resource discounts apply to extended selling amounts. Whole-estimate discount follows; tax applies to the discounted subtotal, then the card fee applies to subtotal plus tax.</p><button disabled={busy} onClick={loadStock}>Read inventory availability</button>{stockError&&<p role="alert">{stockError}</p>}<p>{catalogue.length} catalogue materials available. Inventory selection does not reserve or consume stock.</p></>}
  </div>{total&&<EstimateSummary total={total}/>}
- </main>{exportDialog&&<EstimateExportDialog entries={(approvedSnapshot?.workbench_document||data).entries} onExport={exportProposal} onClose={()=>setExportDialog(false)}/>}
+ </main>{exportDialog&&<EstimateExportDialog getSupplierRows={getSupplierRows} supplierDetails={supplierDetails} onSupplierDetail={setSupplierDetail} entries={(approvedSnapshot?.workbench_document||data).entries} onExport={exportProposal} onClose={()=>setExportDialog(false)}/>}
  {preview&&<PdfPreviewOverlay {...preview} onClose={()=>setPreview(null)}/>}</>;
 }
