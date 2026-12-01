@@ -1,3 +1,4 @@
+import {describeResourceRun} from './resourceRunQuantity.mjs';
 import {money} from './model.mjs';
 import {sumPricing} from './pricing.mjs';
 import {blankItemPricing} from './blankSlate.mjs';
@@ -42,6 +43,7 @@ function itemDetail(item,doc,include){
   if(showLine){
    const qty=Number(line.qty)*(line.fixed?1:Number(item.qty)), recorded=number(line.qty)!=='Not recorded'&&(line.fixed||number(item.qty)!=='Not recorded');
    rows.push('Quantity: '+number(line.qty)+' '+(line.unit||'unit')+(line.fixed?' total (locked)':' per work unit')+' | Extended: '+(recorded?number(qty):'Not recorded')+(line.stage?' | Stage: '+line.stage:''));
+   if(line.drawingRunQuantity)rows.push('Quantity source: '+describeResourceRun(line));
    if(replaced)rows.push('Not included in pricing; replaced by a quote.');
    if(include.has('labor'))rows.push('Labor hours per unit: '+number(line.hours)+' | Included hours: '+(replaced?'0':recorded&&number(line.hours)!=='Not recorded'?number(qty*Number(line.hours)):'Not recorded'));
    const amount=doc.blankSlateVersion===1&&!replaced&&(include.has('pricing')||include.has('costs'))?blankItemPricing({...item,lines:[line],blankQuotes:[]},doc):null;
