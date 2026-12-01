@@ -1,49 +1,26 @@
-import { DwellingLoadWorkspace } from './dwelling-load/DwellingLoadWorkspace.jsx';
-import { DaybookWorkspace } from './daybook/DaybookWorkspace.jsx';
-/**
- * Migrated module screens.
- *
- * THIS FILE IS THE MIGRATION PROGRESS BAR.
- *
- * Empty means every module still renders the "not yet migrated" placeholder
- * and v2.0 remains the working app. Each time a module is ported, add one line
- * here and set its `status` to 'live' in registry.js. Nothing else in the app
- * needs to change, and a half-finished module can never leak into the nav.
- *
- * Port order (see MIGRATION_MAP.md) — cheapest and lowest-risk first:
- *   1. dashboard    5. vehicles     9. estimates
- *   2. developer    6. tools       10. jobs
- *   3. reports      7. employees   11. inventory
- *   4. documents    8. silas       12. accounting
- *
- * Inventory is deliberately late. It carries cart-open controls, checkout
- * finalization, overdraw and concurrency locks, and the count-correction path
- * — the densest invariant load in the system. Port it once the pattern is
- * proven, not while it is being invented.
- *
- * Example once Dashboard lands:
- *
- *   import { DashboardWorkspace } from './dashboard/DashboardWorkspace.jsx';
- *   export const MODULE_SCREENS = { dashboard: DashboardWorkspace };
- */
-import { ElectricalInspectionWorkspace } from './electrical-inspections/ElectricalInspectionWorkspace.jsx';
-import {AfcWorkspace} from './afc/AfcWorkspace.jsx';
-import { DashboardWorkspace } from './dashboard/DashboardWorkspace.jsx';
-import {AddOnToolsWorkspace} from './addons/AddOnToolsWorkspace.jsx';
-import { AccountingWorkspace } from './accounting/AccountingWorkspace.jsx';
-import { DeveloperWorkspace } from './developer/DeveloperWorkspace.jsx';
-import { DocumentsWorkspace } from './documents/DocumentsWorkspace.jsx';
-import { EmployeesWorkspace } from './employees/EmployeesWorkspace.jsx';
-import { EstimatesWorkspace } from './estimates/EstimatesWorkspace.jsx';
-import { InventoryWorkspace } from './inventory/InventoryWorkspace.jsx';
-import { JobsWorkspace } from './jobs/JobsWorkspace.jsx';
-import { ReportsWorkspace } from './reports/ReportsWorkspace.jsx';
-import { PanelDirectoryWorkspace } from './panel-directory/PanelDirectoryWorkspace.jsx';
-import { SilasWorkspace } from './silas/SilasWorkspace.jsx';
-import { ToolsWorkspace } from './tools/ToolsWorkspace.jsx';
-import { VehiclesWorkspace } from './vehicles/VehiclesWorkspace.jsx';
-import { HqTimeWorkspace } from './hq-time/HqTimeWorkspace.jsx';
-import { EosWorkspace } from './eos/EosWorkspace.jsx';
+import { lazy } from 'react';
+
+// Load each workspace only after the router selects it. The route still owns its permission check.
+const DwellingLoadWorkspace = lazy(() => import('./dwelling-load/DwellingLoadWorkspace.jsx').then(m => ({ default: m.DwellingLoadWorkspace })));
+const DaybookWorkspace = lazy(() => import('./daybook/DaybookWorkspace.jsx').then(m => ({ default: m.DaybookWorkspace })));
+const ElectricalInspectionWorkspace = lazy(() => import('./electrical-inspections/ElectricalInspectionWorkspace.jsx').then(m => ({ default: m.ElectricalInspectionWorkspace })));
+const AfcWorkspace = lazy(() => import('./afc/AfcWorkspace.jsx').then(m => ({ default: m.AfcWorkspace })));
+const DashboardWorkspace = lazy(() => import('./dashboard/DashboardWorkspace.jsx').then(m => ({ default: m.DashboardWorkspace })));
+const AddOnToolsWorkspace = lazy(() => import('./addons/AddOnToolsWorkspace.jsx').then(m => ({ default: m.AddOnToolsWorkspace })));
+const AccountingWorkspace = lazy(() => import('./accounting/AccountingWorkspace.jsx').then(m => ({ default: m.AccountingWorkspace })));
+const DeveloperWorkspace = lazy(() => import('./developer/DeveloperWorkspace.jsx').then(m => ({ default: m.DeveloperWorkspace })));
+const DocumentsWorkspace = lazy(() => import('./documents/DocumentsWorkspace.jsx').then(m => ({ default: m.DocumentsWorkspace })));
+const EmployeesWorkspace = lazy(() => import('./employees/EmployeesWorkspace.jsx').then(m => ({ default: m.EmployeesWorkspace })));
+const EstimatesWorkspace = lazy(() => import('./estimates/EstimatesWorkspace.jsx').then(m => ({ default: m.EstimatesWorkspace })));
+const InventoryWorkspace = lazy(() => import('./inventory/InventoryWorkspace.jsx').then(m => ({ default: m.InventoryWorkspace })));
+const JobsWorkspace = lazy(() => import('./jobs/JobsWorkspace.jsx').then(m => ({ default: m.JobsWorkspace })));
+const ReportsWorkspace = lazy(() => import('./reports/ReportsWorkspace.jsx').then(m => ({ default: m.ReportsWorkspace })));
+const PanelDirectoryWorkspace = lazy(() => import('./panel-directory/PanelDirectoryWorkspace.jsx').then(m => ({ default: m.PanelDirectoryWorkspace })));
+const SilasWorkspace = lazy(() => import('./silas/SilasWorkspace.jsx').then(m => ({ default: m.SilasWorkspace })));
+const ToolsWorkspace = lazy(() => import('./tools/ToolsWorkspace.jsx').then(m => ({ default: m.ToolsWorkspace })));
+const VehiclesWorkspace = lazy(() => import('./vehicles/VehiclesWorkspace.jsx').then(m => ({ default: m.VehiclesWorkspace })));
+const HqTimeWorkspace = lazy(() => import('./hq-time/HqTimeWorkspace.jsx').then(m => ({ default: m.HqTimeWorkspace })));
+const EosWorkspace = lazy(() => import('./eos/EosWorkspace.jsx').then(m => ({ default: m.EosWorkspace })));
 
 export const MODULE_SCREENS = {
   'dwelling-load': DwellingLoadWorkspace,

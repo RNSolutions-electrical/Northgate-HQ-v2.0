@@ -1,11 +1,12 @@
-import { SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react';
+import { WorkspaceLoading } from './components/ui/WorkspaceLoading.jsx';
+import { ClerkLoading, SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/layout/AppLayout.jsx';
-import { InventoryScanRoute } from './modules/inventory/InventoryWorkspace.jsx';
 import { ModuleScreen } from './modules/ModuleScreen.jsx';
 import { MODULES } from './modules/registry.js';
 import { lazy, Suspense } from 'react';
 import { LegacyServiceScorecardRedirect } from './modules/service-calls/LegacyServiceScorecardRedirect.jsx';
+const InventoryScanRoute = lazy(() => import('./modules/inventory/InventoryWorkspace.jsx').then(m => ({ default: m.InventoryScanRoute })));
 const WorkbenchRoute = lazy(() => import('./modules/estimates/workbench/WorkbenchRoute.jsx'));
 
 /**
@@ -17,17 +18,18 @@ const WorkbenchRoute = lazy(() => import('./modules/estimates/workbench/Workbenc
 export default function App() {
   return (
     <>
+      <ClerkLoading><WorkspaceLoading label="Checking sign-in…" centered /></ClerkLoading>
       <SignedIn>
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/estimates">
-              <Route index element={<Suspense fallback={<p>Loading estimator...</p>}><WorkbenchRoute /></Suspense>} />
-              <Route path="assemblies" element={<Suspense fallback={<p>Loading assemblies...</p>}><WorkbenchRoute libraryOnly /></Suspense>} />
-              <Route path="workbench" element={<Suspense fallback={<p>Loading estimator...</p>}><WorkbenchRoute /></Suspense>} />
-              <Route path=":estimateId" element={<Suspense fallback={<p>Loading estimator...</p>}><WorkbenchRoute /></Suspense>} />
+              <Route path="assemblies" element={<Suspense fallback={<WorkspaceLoading label="Opening Assemblies…" />}><WorkbenchRoute libraryOnly /></Suspense>} />
+              <Route path="workbench" element={<Suspense fallback={<WorkspaceLoading label="Opening Estimates…" />}><WorkbenchRoute /></Suspense>} />
+              {/* Keep the directory mounted when entering a record in the same estimate scope. */}
+              <Route path=":estimateId?" element={<Suspense fallback={<WorkspaceLoading label="Opening Estimates…" />}><WorkbenchRoute /></Suspense>} />
             </Route>
             <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="/scan/location/:locationId" element={<InventoryScanRoute />} />
+            <Route path="/scan/location/:locationId" element={<Suspense fallback={<WorkspaceLoading label="Opening Inventory…" />}><InventoryScanRoute /></Suspense>} />
             {/* Retired add-on bookmarks use the canonical Jobs workflow and its permissions. */}
             <Route path="/service-performance/*" element={<LegacyServiceScorecardRedirect />} />
             {MODULES.map((module) => (

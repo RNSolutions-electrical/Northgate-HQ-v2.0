@@ -1,3 +1,4 @@
+import { WorkspaceLoading } from '../ui/WorkspaceLoading.jsx';
 import { UserButton, useClerk, useAuth } from '@clerk/clerk-react';
 import { Bell, MessageSquarePlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -63,7 +64,7 @@ export function AppLayout() {
   if (permissions.isLoading) {
     return (
       <div className="ng-boot">
-        <StatePanel eyebrow="Northgate HQ" title="Checking your access…" tone="neutral" compact />
+        <WorkspaceLoading label="Checking your access…" />
       </div>
     );
   }

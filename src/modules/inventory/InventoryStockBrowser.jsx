@@ -1,3 +1,4 @@
+import { WorkspaceLoading } from '../../components/ui/WorkspaceLoading.jsx';
 import { useMemo } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { StatePanel } from '../../components/ui/StatePanel.jsx';
@@ -85,7 +86,7 @@ export function InventoryStockBrowser({ model, loading, error, fullCatalogue, on
       Highlight missing pricing or labor
       <small>Location is not required.</small>
     </label>}
-    {loading ? <StatePanel title="Loading inventory..." compact /> : error ? <StatePanel title="Inventory could not be loaded" description={error.message} tone="danger" /> : <>
+    {loading ? <WorkspaceLoading label="Loading inventory stock…" /> : error ? <StatePanel title="Inventory could not be loaded" description={error.message} tone="danger" /> : <>
       <div className="inventory-search-count">{materials.length} material{materials.length === 1 ? '' : 's'}</div>
       {!materials.length ? <StatePanel title="No matching materials" description={fullCatalogue ? 'No catalogue materials match your filters.' : 'No tracked stock matches your filters.'}
         actions={!fullCatalogue ? <button className="secondary-button" onClick={() => { setLocation(''); changeScope(true); }}>Search Full Catalogue</button> : null} /> : null}

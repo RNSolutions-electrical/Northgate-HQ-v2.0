@@ -1,3 +1,4 @@
+import { WorkspaceLoading } from '../../../components/ui/WorkspaceLoading.jsx';
 import {applyTakeoffQuantities} from './takeoffPanel.mjs';
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {attachReviewRevisions,reviewRevisionLabel} from './reviewRevisions.mjs';
@@ -168,12 +169,11 @@ export default function WorkbenchRoute({libraryOnly=false}){
     setReviewRows([...officialReviews,...personalReviews,...(responses[0].data||[]).filter(row=>row.destination_key!=='official_estimate')].sort((a,b)=>new Date(a.submitted_at)-new Date(b.submitted_at)));setRows([]);setHandoffs({});
     return;
    }
-   const rates=await loadRateSettings(db);
-   if(generation!==reloadGeneration.current)return;
-   librarySettings.current=rates;
    if(personalMode){
-    const [materials,assemblies]=await Promise.all([loadCatalogue(db),loadAssemblyLibrary(db,division)]);
-    const response=await db.rpc('read_personal_estimate_directory',{p_archived:archivedMode});
+    const [rates,materials,assemblies,response]=await Promise.all([
+     loadRateSettings(db),loadCatalogue(db),loadAssemblyLibrary(db,division),
+     db.rpc('read_personal_estimate_directory',{p_archived:archivedMode}),
+    ]);
     if(generation!==reloadGeneration.current)return;
     if(response.error)throw response.error;
     const nextRows=await attachReviewRevisions(db,'personal',(response.data||[]).filter(row=>row.work_type==='estimate').map(row=>({
@@ -182,33 +182,42 @@ export default function WorkbenchRoute({libraryOnly=false}){
      snapshot:null
     })),'personal_id');
     if(generation!==reloadGeneration.current)return;
-    library.current=assemblies;setCatalogue(materials);setRows(nextRows);setHandoffs({});
+    librarySettings.current=rates;library.current=assemblies;setCatalogue(materials);setRows(nextRows);setHandoffs({});
     return;
    }
    if(archivedMode&&!libraryOnly){
-    const response=await db.rpc('read_archived_estimate_directory',{p_division:division});
+    const [rates,response]=await Promise.all([loadRateSettings(db),db.rpc('read_archived_estimate_directory',{p_division:division})]);
     if(generation!==reloadGeneration.current)return;
     if(response.error)throw response.error;
     const nextRows=await attachReviewRevisions(db,'official',response.data||[],'estimate_id');
     if(generation!==reloadGeneration.current)return;
-    setRows(nextRows);setHandoffs({});return;
+    librarySettings.current=rates;setRows(nextRows);setHandoffs({});return;
    }
-   const materials=await loadCatalogue(db);
-   const assemblies=await loadAssemblyLibrary(db,division);
-   const response=libraryOnly?{data:[]}:await db.from('estimate_workbenches').select('estimate_id,revision,document,updated_at,estimates!estimate_workbenches_estimate_id_fkey!inner(updated_at,division,status,submitted_at,version_number,revision_of,revision_root_id,source_snapshot_id)').eq('estimates.division',division).order('updated_at',{ascending:false});
-   if(response.error)throw response.error;
-   const workbenches=response.data||[];
-   let nextHandoffs={};
-   if(workbenches.length){const links=await db.from('estimate_workflow_handoffs').select('id,estimate_id,job_id,change_order_id,destination,source_version,source_revision').in('estimate_id',workbenches.map(r=>r.estimate_id));if(links.error)throw links.error;nextHandoffs=Object.fromEntries((links.data||[]).map(h=>[h.estimate_id,h]));}
-   let snapshotsByEstimate=new Map();
-   if(workbenches.length){
-    const snapshots=await db.from('estimate_snapshots').select('id,estimate_id,approved_at,approved_by,approval_note,title,customer_name,pricing_total,workbench_document').in('estimate_id',workbenches.map(row=>row.estimate_id)).order('approved_at',{ascending:false});
+   const responsePromise=libraryOnly?{data:[]}:db.from('estimate_workbenches').select('estimate_id,revision,document,updated_at,estimates!estimate_workbenches_estimate_id_fkey!inner(updated_at,division,status,submitted_at,version_number,revision_of,revision_root_id,source_snapshot_id)').eq('estimates.division',division).order('updated_at',{ascending:false});
+   // Catalogue, library, and estimate records have no data dependency on each other.
+   async function loadEstimateRows(){
+    const response=await responsePromise;
+    if(response.error)throw response.error;
+    const workbenches=response.data||[];
+    if(!workbenches.length||generation!==reloadGeneration.current)return {nextRows:[],nextHandoffs:{}};
+    const ids=workbenches.map(row=>row.estimate_id);
+    const [links,snapshots]=await Promise.all([
+     db.from('estimate_workflow_handoffs').select('id,estimate_id,job_id,change_order_id,destination,source_version,source_revision').in('estimate_id',ids),
+     db.from('estimate_snapshots').select('id,estimate_id,approved_at,approved_by,approval_note,title,customer_name,pricing_total,workbench_document').in('estimate_id',ids).order('approved_at',{ascending:false}),
+    ]);
+    if(links.error)throw links.error;
     if(snapshots.error)throw snapshots.error;
+    const nextHandoffs=Object.fromEntries((links.data||[]).map(h=>[h.estimate_id,h]));
+    const snapshotsByEstimate=new Map();
     for(const snapshot of snapshots.data||[])if(!snapshotsByEstimate.has(snapshot.estimate_id))snapshotsByEstimate.set(snapshot.estimate_id,snapshot);
+    const nextRows=await attachReviewRevisions(db,'official',workbenches.map(row=>({...row,snapshot:snapshotsByEstimate.get(row.estimate_id)||null})),'estimate_id');
+    return {nextRows,nextHandoffs};
    }
-   const nextRows=await attachReviewRevisions(db,'official',workbenches.map(row=>({...row,snapshot:snapshotsByEstimate.get(row.estimate_id)||null})),'estimate_id');
+   const [rates,materials,assemblies,{nextRows,nextHandoffs}]=await Promise.all([
+    loadRateSettings(db),loadCatalogue(db),loadAssemblyLibrary(db,division),loadEstimateRows(),
+   ]);
    if(generation!==reloadGeneration.current)return;
-   library.current=assemblies;setHandoffs(nextHandoffs);setCatalogue(materials);setRows(nextRows);
+   librarySettings.current=rates;library.current=assemblies;setHandoffs(nextHandoffs);setCatalogue(materials);setRows(nextRows);
   }catch(e){if(generation===reloadGeneration.current){setRows([]);setError(e.message);}}finally{if(generation===reloadGeneration.current){setLoadedScope(scope);setLoading(false);}}
  },[client,division,libraryOnly,personalMode,reviewMode,archivedMode,scope]);
  useEffect(()=>{if(reviewMode&&location.state?.reviewDestinationId&&reviewRows.length){const row=reviewRows.find(item=>item.destination_id===location.state.reviewDestinationId);if(row)setSelectedReview(row);}},[reviewMode,reviewRows,location.state?.reviewDestinationId]);
@@ -458,9 +467,9 @@ export default function WorkbenchRoute({libraryOnly=false}){
   }catch(error){if(currentReview.current?.destination_id===source.destination_id)setWorkflow(current=>({...current,busy:false,error:error.message||'Review failed.'}));}
   finally{reviewing.current=false;}
  }
- if(permissions.isLoading||loading)return <p>Loading estimator and material catalogue...</p>;
+ if(permissions.isLoading||loading)return <WorkspaceLoading label="Loading estimates and material catalogue…" />;
  if(!permissions.canEstimate&&!permissions.canApproveEstimates&&!permissions.canSavePersonalWork)return <p>Estimate access is required.</p>;
- if(estimateId&&loadedScope!==scope)return <p>Loading estimate...</p>;
+ if(estimateId&&loadedScope!==scope)return <WorkspaceLoading label="Loading estimate…" />;
  if(estimateId&&!selected)return <section className="workspace-stack"><h2>Estimate unavailable</h2><p>{error?'The estimate could not be loaded.':'This estimate may be archived, unavailable, or outside your access.'}</p><button type="button" className="secondary-button" onClick={exit}>Back to Estimates</button></section>;
  if(!reviewMode&&!librarySettings.current)return <p role="alert">{error||'Assembly Library rate settings are unavailable.'}</p>;
   if(libraryOnly&&personalOnly)return <p>Shared assembly access requires estimating authority. Personal assemblies remain inside My Estimates.</p>;
