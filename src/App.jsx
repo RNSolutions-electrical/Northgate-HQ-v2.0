@@ -24,10 +24,10 @@ export default function App() {
         <ToolAvailabilityProvider><Routes>
           <Route element={<AppLayout />}>
             <Route path="/estimates">
-              <Route index element={<Suspense fallback={<WorkspaceLoading label="Opening Estimates…" />}><WorkbenchRoute /></Suspense>} />
               <Route path="assemblies" element={<Suspense fallback={<WorkspaceLoading label="Opening Assemblies…" />}><WorkbenchRoute libraryOnly /></Suspense>} />
               <Route path="workbench" element={<Suspense fallback={<WorkspaceLoading label="Opening Estimates…" />}><WorkbenchRoute /></Suspense>} />
-              <Route path=":estimateId" element={<Suspense fallback={<WorkspaceLoading label="Opening Estimates…" />}><WorkbenchRoute /></Suspense>} />
+              {/* Keep the directory mounted when entering a record in the same estimate scope. */}
+              <Route path=":estimateId?" element={<Suspense fallback={<WorkspaceLoading label="Opening Estimates…" />}><WorkbenchRoute /></Suspense>} />
             </Route>
             <Route index element={<Navigate to="/dashboard" replace />} />
             <Route path="/scan/location/:locationId" element={<Suspense fallback={<WorkspaceLoading label="Opening Inventory…" />}><InventoryScanRoute /></Suspense>} />
