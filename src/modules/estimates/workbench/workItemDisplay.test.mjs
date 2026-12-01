@@ -49,3 +49,43 @@ test('invalid group, duplicate name, and boundary moves are no-ops',()=>{
  assert.equal(edit(d,{type:'moveItem',itemId:'r',direction:-1}),d);
  assert.equal(edit(d,{type:'moveGroup',groupId:'x',direction:1}),d);
 });
+
+const sub=(d,groupId,parentId,name)=>edit(d,{type:'create',groupId,parentId,name});
+
+test('subgroups survive a draft round trip and reorder independently of parent groups and pricing',()=>{
+ const original=sample();
+ let d=group(group(original,'recept','Receptacles'),'lighting','Lighting');
+ d=sub(sub(sub(d,'room100','recept','Room 100'),'room101','recept','Room 101'),'ext','recept','Exterior');
+ d=sub(d,'lighting100','lighting','Room 100');
+ d=assign(assign(assign(d,'r','room100'),'w','room100'),'l','lighting');
+ d=edit(d,{type:'moveGroup',groupId:'ext',direction:-1});
+ d=edit(d,{type:'moveGroup',groupId:'lighting',direction:-1});
+ d=edit(d,{type:'moveItem',itemId:'w',direction:-1});
+ d=JSON.parse(JSON.stringify(d));
+ const [lighting,receptacles]=sections(d);
+ assert.equal(lighting.name,'Lighting');
+ assert.deepEqual(lighting.rows.map(r=>r.item.id),['l']);
+ assert.deepEqual(lighting.children.map(c=>c.name),['Room 100']);
+ assert.deepEqual(receptacles.children.map(c=>c.name),['Room 100','Exterior','Room 101']);
+ assert.deepEqual(receptacles.children[0].rows.map(r=>r.item.id),['w','r']);
+ assert.deepEqual(d.entries,original.entries);
+ const total=x=>blankEstimateSummary(x.entries.flatMap(e=>e.items),x);
+ assert.deepEqual(total(d),total(original));
+});
+
+test('no third level or duplicate sibling names; removing groups keeps all work items',()=>{
+ let d=sub(group(sample(),'recept','Receptacles'),'a100','recept','Room 100');
+ d=sub(d,'a101','recept','Room 101');
+ assert.equal(sub(d,'dup','recept','room 100'),d);
+ assert.equal(sub(d,'nested','a100','Too deep'),d);
+ assert.equal(sub(d,'broken','missing','No parent'),d);
+ assert.equal(edit(d,{type:'moveGroup',groupId:'a100',direction:-1}),d);
+ d=assign(assign(d,'r','a100'),'w','a101');
+ d=edit(d,{type:'remove',groupId:'a100'});
+ assert.deepEqual(signature(d),[['Receptacles',['r']],['Ungrouped',['l']]]);
+ assert.equal(sections(d)[0].children[0].rows[0].item.id,'w');
+ d=edit(d,{type:'remove',groupId:'recept'});
+ assert.deepEqual(signature(d),[['Ungrouped',['r','l','w']]]);
+ assert.deepEqual(d.workItemDisplay.groups,[]);
+ assert.deepEqual(d.entries,sample().entries);
+});

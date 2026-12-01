@@ -103,3 +103,6 @@ dialog:has(.report-preview){width:calc(100% - 32px);max-width:1100px;max-height:
 .blank-line-row>.work-display-item-controls{flex:1 0 100%;min-width:0;padding-top:.45rem;border-top:1px solid var(--border,#cbd5e1)}
 .work-display-item-controls select{max-width:min(25rem,70vw)}
 .work-display-move button{min-width:2.2rem}
+.work-display-group{border:1px solid #718096}
+.work-display-subgroup{border-color:#8b99ad;margin:0 0 .25rem .55rem}
+.work-display-bar h4{margin:0 auto 0 0;overflow-wrap:anywhere}
