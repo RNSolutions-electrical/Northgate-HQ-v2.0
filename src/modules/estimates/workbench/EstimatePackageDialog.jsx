@@ -20,7 +20,15 @@ function downloadBlob(blob,name){
 }
 export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyCount,onCreateWorkItem,onCoverageSaved,estimateDirty}){
  const dialog=useRef(null),{user}=useUser();
- const generatedBy=user?.fullName?.trim()||[user?.firstName,user?.lastName].filter(Boolean).join(' ')||(user?.username&&!user.username.includes('@')?user.username:null);
+ async function getGeneratedBy(db){
+  if(!user?.id)throw Error('Sign in before generating a drawing PDF.');
+  const name=value=>typeof value==='string'&&value.trim()&&!value.includes('@')&&value.trim()!==user.id?value.trim():null;
+  const clerkName=name(user.fullName)||name([user.firstName,user.lastName].filter(Boolean).join(' '));
+  if(clerkName)return clerkName;
+  const connection=db||await client();
+  const {data}=await connection.from('user_permissions').select('display_name').eq('clerk_user_id',user.id).maybeSingle();
+  return name(data?.display_name)||name(user.username)||'HQ user ('+user.id.slice(-8)+')';
+ }
  const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false);
  const [drawings,setDrawings]=useState([]),[jobs,setJobs]=useState(null),[job,setJob]=useState(defaultJob||''),[docs,setDocs]=useState([]),[doc,setDoc]=useState('');
  const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[history,setHistory]=useState([]);
@@ -76,11 +84,11 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    assertCurrent();
    const source=approved||estimate.document;
    const [proposal,breakdown]=drawingsOnly?[]:await Promise.all([approved?exportApprovedProposalPdf(approved):exportDraftProposalPdf(source),exportInternalEstimateAuditPdf(source,{approved:!!approved,costs:true,notes:true})]);
-   const date=dateStamp(),id=crypto.randomUUID();
+   const db=await client(),generatedBy=await getGeneratedBy(db),date=dateStamp(),id=crypto.randomUUID();
    const result=await buildEstimatePackage({drawings,date,generatedBy,estimateId,version,saveRevision,proposal,breakdown});
    if(result.internal.size>41943040||result.customer.size>41943040)throw Error('The generated package exceeds the 40 MiB storage limit.');
    assertCurrent();
-   const db=await client(),bucket=db.storage.from(BUCKET),path=estimateId+'/'+id+'/';
+   const bucket=db.storage.from(BUCKET),path=estimateId+'/'+id+'/';
    take(await db.from('estimate_packages').insert({id,estimate_id:estimateId,estimate_version:version,save_revision:saveRevision,package_date:date,estimate_status:approved?'approved':'draft',files:result.manifest}));
    setStatus('Saving the two private ZIP archives…');
    for(const kind of ['internal','customer'])take(await bucket.upload(path+kind+'.zip',result[kind],{contentType:'application/zip',upsert:false}));
@@ -102,7 +110,7 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
  }
  return <dialog ref={dialog} className={coverage?'estimate-coverage-dialog':undefined} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  {coverage?<EstimateDrawingCoverage key={coverage.id} generatedBy={generatedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onClose={close} onDirty={setCoverageDirty} onApplyCount={onApplyCount} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved}/>:<>
+  {coverage?<EstimateDrawingCoverage key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onClose={close} onDirty={setCoverageDirty} onApplyCount={onApplyCount} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved}/>:<>
   <h2 id="estimate-package-title">Estimate packages</h2>
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>
