@@ -68,3 +68,70 @@ export function takeoffTotals(marks,work,file,page,unit='ft'){
  }
  return [...rows.values()].sort((a,b)=>a.title.localeCompare(b.title));
 }
+
+// Number once per drawing package, independent of the work item or sheet.
+// Existing unnumbered runs get their numbers in saved insertion order.
+export function numberRuns(marks){
+ const used=new Set(),numbered=new Map();
+ for(const m of marks){
+  if(m.kind==='linear'&&Number.isSafeInteger(m.runNumber)&&m.runNumber>0&&!used.has(m.runNumber)){
+   used.add(m.runNumber);numbered.set(m.id,m.runNumber);
+  }
+ }
+ let next=1;
+ return marks.map(m=>{
+  if(m.kind!=='linear')return m;
+  let n=numbered.get(m.id);
+  if(n===undefined){while(used.has(next))next++;n=next++;used.add(n);}
+  return n===m.runNumber?m:{...m,runNumber:n};
+ });
+}
+
+export function runChoices(marks,files=[]){
+ return numberRuns(marks).filter(m=>m.kind==='linear').flatMap(m=>{
+  const feet=linearQuantityByWorkItem([m])[m.item];
+  if(!(feet>0))return [];
+  const file=files[m.file],sheet=file?.sheets?.[m.page-1];
+  const sheetName=sheet?.number||'Page '+m.page;
+  return [{id:m.id,item:m.item,file:m.file,page:m.page,number:m.runNumber,feet,location:(file?.name?file.name+' / ':'')+sheetName}];
+ }).sort((a,b)=>a.number-b.number);
+}
+
+export function runMidpoint(points,width,height){
+ const lengths=points.slice(1).map(([x,y],i)=>Math.hypot((x-points[i][0])*width,(y-points[i][1])*height));
+ let remaining=lengths.reduce((n,m)=>n+m,0)/2;
+ for(const [i,length] of lengths.entries()){
+  if(length&&remaining<=length)return points[i].map((v,k)=>v+(points[i+1][k]-v)*remaining/length);
+  remaining-=length;
+ }
+ return points[0];
+}
+
+export function nearestRun(marks,x,y,rect){
+ if(!rect.width||!rect.height)return null;
+ let found=null,best=Infinity;
+ const project=([a,b])=>[rect.left+a*rect.width,rect.top+b*rect.height];
+ for(const m of marks){
+  if(m.kind!=='linear')continue;
+  const [labelX,labelY]=project(runMidpoint(m.points,rect.width,rect.height));
+  const dx=x-labelX,dy=y-labelY;
+  if(dx>=3&&dx<=12+String(m.runNumber??1).length*7&&dy>=-16&&dy<=1&&best>0){found=m.id;best=0;}
+  const radius=Math.max(9,runStyle(m).width/2+5);
+  const points=m.points.map(project);
+  for(let i=1;i<points.length;i++){
+   const [ax,ay]=points[i-1],[bx,by]=points[i],vx=bx-ax,vy=by-ay;
+   const t=Math.max(0,Math.min(1,((x-ax)*vx+(y-ay)*vy)/(vx*vx+vy*vy||1)));
+   const distance=Math.hypot(x-ax-t*vx,y-ay-t*vy);
+   if(distance<=radius&&distance<best){found=m.id;best=distance;}
+  }
+ }
+ return found;
+}
+
+// Translate, without distorting the path or changing the measured length.
+export function translateRun(points,anchor){
+ return [0,1].map(axis=>{
+  const values=points.map(point=>point[axis]),delta=anchor[axis]-values[0];
+  return Math.max(-Math.min(...values),Math.min(1-Math.max(...values),delta));
+ }).reduce((result,delta,axis)=>result.map(point=>point.map((v,i)=>i===axis?Math.max(0,Math.min(1,v+delta)):v)),points);
+}

@@ -1,5 +1,5 @@
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
-import {linearQuantityByWorkItem} from './linearTakeoff.mjs';
+import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
 import {applyDrawingLength,applyDrawingCount,createDrawingWorkDraft,workItemsForDrawing} from './drawingCoverage.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
@@ -108,7 +108,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const id=selected?.estimate_id;if(!id||personalMode)return;
   let alive=true;
   (async()=>{
-   const db=await client(),r=await db.from('estimate_packages').select('id,package_date,save_revision').eq('estimate_id',id).order('completed_at',{ascending:false}).limit(30);
+   const db=await client(),r=await db.from('estimate_packages').select('id,package_date,save_revision,files').eq('estimate_id',id).order('completed_at',{ascending:false}).limit(30);
    if(r.error)throw r.error;
    if(!r.data.length){if(alive)setCoverageSummary(null);return;}
    const coverage=await db.from('estimate_drawing_coverage').select('package_id,updated_at,marks').in('package_id',r.data.map(p=>p.id)).order('updated_at',{ascending:false}).limit(1).maybeSingle();
@@ -117,7 +117,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
    if(!row){if(alive)setCoverageSummary(null);return;}
    const counts=Object.create(null);
    for(const m of row.marks||[]){if(m.kind==='marker')counts[m.item]=(counts[m.item]||0)+1;}
-   if(alive)setCoverageSummary({id,package:r.data.find(p=>p.id===row.package_id),counts,lengths:linearQuantityByWorkItem(row.marks||[])});
+   const pkg=r.data.find(p=>p.id===row.package_id);
+   if(alive)setCoverageSummary({id,package:pkg,counts,lengths:linearQuantityByWorkItem(row.marks||[]),runs:runChoices(row.marks||[],pkg?.files)});
   })().catch(()=>{if(alive)setCoverageSummary(null);});
   return()=>{alive=false;};
  },[selected?.estimate_id,scope,client,coverageRefresh,personalMode]);
