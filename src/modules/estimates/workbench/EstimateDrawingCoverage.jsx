@@ -1,6 +1,8 @@
+import {isLinearWorkItem} from './drawingCoverage.mjs';
+import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem,numberRuns,runChoices,runMidpoint,nearestRun,translateRun} from './linearTakeoff.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
-const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter']];
+const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter'],['linear','Linear Takeoff'],['select-run','Select run']];
 const read = r=>{if(r.error)throw Error(r.error.message);return r.data;};
 const startView={x:0,y:0,scale:1};
 const unchanged={markerShape:'',markerSize:'',color:'',item:''};
@@ -25,11 +27,24 @@ function overlay(mark,dims,number,selected,screenScale=1){
    {number&&<text className="coverage-count-label" x={r+3/Math.max(.01,narrow*screenScale/1000)} y={-r*.65} fontSize={font} strokeWidth={font*.3}>{number}</text>}
   </g>;
  }
+ if(mark.kind==='linear'){
+  const appearance=runStyle(mark),route=mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ');
+  const mid=dims&&runMidpoint(mark.points,dims.width,dims.height);
+  const sx=1000/Math.max(1,(dims?.width||1)*screenScale),sy=1000/Math.max(1,(dims?.height||1)*screenScale);
+  return <g key={mark.id} data-run-number={mark.runNumber}>
+  {selected&&<polyline points={route} fill="none" stroke="#1479f5" strokeWidth={appearance.width+8} strokeOpacity=".7" vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>}
+  <polyline points={route} fill="none" stroke="#fff" strokeWidth={appearance.width+2.2} strokeDasharray={appearance.dash} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>
+  <polyline points={route} fill="none" stroke={c} strokeWidth={appearance.width} strokeDasharray={appearance.dash} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>
+  {dims&&mark.points.map(([x,y],i)=>i===0||i===mark.points.length-1?<ellipse key={i} cx={x*1000} cy={y*1000} rx={3300/Math.max(1,dims.width*screenScale)} ry={3300/Math.max(1,dims.height*screenScale)} fill={c} stroke="#fff" strokeWidth="1" vectorEffect="non-scaling-stroke"/>:null)}
+  {mid&&mark.runNumber&&<g transform={`translate(${mid[0]*1000} ${mid[1]*1000}) scale(${sx} ${sy})`}>
+   <text className="coverage-count-label" x="5" y="-4" fontSize="12" strokeWidth="3">R{mark.runNumber}</text>
+  </g>}
+ </g>;}
  if(mark.kind==='rectangle')return <rect key={mark.id} x={Math.min(ax,bx)} y={Math.min(ay,by)} width={Math.abs(ax-bx)} height={Math.abs(ay-by)} stroke={c} strokeWidth="2" fill={c} fillOpacity=".10" vectorEffect="non-scaling-stroke"/>;
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,onBack,onClose,onApplyCount,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
+export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyCount,onApplyLength,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const [item,setItem]=useState(work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState('pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
@@ -38,7 +53,46 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  const [error,setError]=useState(''),[status,setStatus]=useState(''),[revision,setRevision]=useState(null),[busy,setBusy]=useState(false);
  const [view,setView]=useState(startView),viewRef=useRef(startView), archive=useRef(null),pane=useRef(null),stage=useRef(null),canvas=useRef(null);
  const pointers=useRef(new Map()),gesture=useRef(null), initial=useRef(null);
- const marks=history.marks,dirty=savedMarks!==null&&marks!==savedMarks;
+ const marks=useMemo(()=>numberRuns(history.marks),[history.marks]),dirty=savedMarks!==null&&history.marks!==savedMarks;
+ const [runId,setRunId]=useState(''),[lengthSource,setLengthSource]=useState(''),[movingRun,setMovingRun]=useState(false),[runEdit,setRunEdit]=useState(null);
+ const runs=useMemo(()=>runChoices(marks,entry.files),[marks,entry.files]);
+ const pickedRun=marks.find(m=>m.kind==='linear'&&m.id===runId);
+ const runChoice=lengthSource?runs.find(row=>row.id===lengthSource):null;
+ const [lineMode,setLineMode]=useState('points'),[path,setPath]=useState([]),[known,setKnown]=useState(''),[manual,setManual]=useState(''),[lengthUnit,setLengthUnit]=useState('ft'),[linePattern,setLinePattern]=useState('solid'),[lineWeight,setLineWeight]=useState('medium');
+ const [calibrating,setCalibrating]=useState(false),[scales,setScales]=useState({}),[showTotals,setShowTotals]=useState(false);
+ const summary=useMemo(()=>takeoffTotals(marks,work,file,page,lengthUnit),[marks,work,file,page,lengthUnit]);
+ const measuredLengths=useMemo(()=>linearQuantityByWorkItem(marks),[marks]);
+ const measuredLength=measuredLengths[item]||0;
+ const applyLength=lengthSource==='total'?measuredLength:runChoice?.feet||0;
+ const sheetKey=file+':'+page;
+ const sheetCalibration=scales[sheetKey]||null;
+ const sheetScale=sheetCalibration?.cleared?null:sheetCalibration||[...marks].reverse().find(m=>m.kind==='linear'&&m.file===file&&m.page===page&&m.measurement?.method==='calibrated')?.measurement;
+ const itemRoutes=marks.filter(m=>m.kind==='linear'&&m.item===item);
+ let previewLength;try{if(!calibrating&&path.length>=2)previewLength=routeMeasurement({points:path,dims,scale:sheetScale,manual,unit:lengthUnit});}catch{/* No valid length yet. */}
+ const sheetRoutes=itemRoutes.filter(m=>m.file===file&&m.page===page);
+ const shownUnit=sheetScale?.unit||lengthUnit;
+ const showLength=(n,u)=>new Intl.NumberFormat(undefined,{maximumFractionDigits:3}).format(n)+' '+u;
+ useEffect(()=>{setPath([]);setCalibrating(false);setManual('');},[file,page,item,mode,lineMode]);
+ function addLinearPoint(point){
+  if(calibrating&&path.length===1){
+   try{const scale=calibrateDistance([path[0],point],dims,known,lengthUnit);setScales(v=>({...v,[sheetKey]:scale}));setStatus('Sheet scale set. Start tracing your route.');setPath([]);setCalibrating(false);}
+   catch(e){setError(e.message);}
+   return;
+  }
+  if(path.length>=240){setError('Finish this route before adding more points (240 maximum).');return;}
+  setError('');setPath(previous=>[...previous,point]);
+ }
+ function finishRoute(){
+  setError('');
+  try{
+   if(!mutable||!item||calibrating)return;
+   if(marks.length>=1500)throw Error('This package has reached 1,500 marks.');
+   const measurement=routeMeasurement({points:path,dims,scale:sheetScale,manual,unit:lengthUnit});
+   const runNumber=marks.reduce((n,m)=>Math.max(n,m.runNumber||0),0)+1;
+   change([...marks,{id:crypto.randomUUID(),item,file,page,kind:'linear',runNumber,points:path,color,linePattern,lineWeight,measurement}]);
+   setPath([]);setManual('');setStatus('Added '+showLength(measurement.distance,measurement.unit)+'. Save drawing marks to keep the route.');
+  }catch(e){setError(e.message);}
+ }
  const sequence=useMemo(()=>counterSequence(marks),[marks]);
  const active=work.find(w=>w.id===item),mutable=!readOnly&&!busy&&revision!==null;
  const counts=countsFor(marks,item,file,page);
@@ -50,6 +104,33 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  const destination=batch.item?work.find(w=>w.id===batch.item):null;
  const modified=selected.length>0&&(batch.item?!!destination:!hasUnavailableSource)&&Object.values(batch).some(Boolean);
  const canRestyle=localMarks.some(m=>{const prior=counterStyle(m);return m.kind==='marker'&&(prior.markerShape!==style.markerShape||prior.markerSize!==style.markerSize);});
+ function focusRun(id){
+  const next=marks.find(m=>m.kind==='linear'&&m.id===id);
+  setMovingRun(false);setRunId(next?.id||'');setRunEdit(null);
+  if(!next)return;
+  setLengthSource(next.id);setFilter(false);setFile(next.file);setPage(next.page);setMode('select-run');
+  setRunEdit({color:next.color,linePattern:runStyle(next).pattern,lineWeight:runStyle(next).weight,item:next.item,unit:next.measurement.unit,basis:'keep',distance:String(next.measurement.distance)});
+ }
+ function editRun(){
+  if(!mutable||!pickedRun||!runEdit)return;
+  setError('');
+  try{
+   const {color,linePattern,lineWeight,item,unit,basis,distance}=runEdit;
+   if(!work.some(w=>w.id===item))throw Error('Choose an available work item for this run.');
+   if(basis==='manual'&&!distance.trim())throw Error('Enter the run length.');
+   const measurement=basis==='keep'?pickedRun.measurement:routeMeasurement({points:pickedRun.points,dims,scale:sheetScale,manual:basis==='manual'?distance:'',unit});
+   change(marks.map(m=>m.id===pickedRun.id?{...m,color,linePattern,lineWeight,item,measurement}:m));
+   setRunEdit({...runEdit,basis:'keep',unit:measurement.unit,distance:String(measurement.distance)});
+   setStatus('Run R'+pickedRun.runNumber+' updated. Save drawing marks to keep the edits.');
+   pane.current?.focus({preventScroll:true});
+  }catch(e){setError(e.message);}
+ }
+ function moveRun(point){
+  if(!mutable||!pickedRun||!work.some(w=>w.id===pickedRun.item))return;
+  change(marks.map(m=>m.id===pickedRun.id?{...m,points:translateRun(m.points,point)}:m));
+  setMovingRun(false);setStatus('Run R'+pickedRun.runNumber+' repositioned. Save drawing marks to keep the move.');
+ }
+ function leaveRun(){setMovingRun(false);setRunId('');setRunEdit(null);}
  const position=(next)=>{viewRef.current=next;setView(next);};
  function fit(){
   if(!dims||!pane.current)return;
@@ -121,9 +202,18 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   return()=>{el.removeEventListener('wheel',wheel);owner.removeEventListener('keydown',keyboard);owner.removeEventListener('pointerdown',releaseField);};
  },[]);
  useEffect(()=>{onDirty(dirty);return()=>onDirty(false);},[dirty,onDirty]);
- function change(next){setHistory(h=>changeMarkHistory(h,'change',next));setStatus('');}
+ function change(next){
+  const currentItems=new Set(work.map(w=>w.id));
+  setHistory(h=>{
+   // Keep unavailable work-item marks byte-for-byte equivalent to the saved JSON.
+   // HQ permits retaining them unchanged, or explicitly moving them to existing work.
+   const prior=new Map(h.marks.map(m=>[m.id,m]));
+   return changeMarkHistory(h,'change',next.map(m=>!currentItems.has(m.item)&&prior.has(m.id)?prior.get(m.id):m));
+  });
+  setStatus('');
+ }
  function historyStep(type){
-  setHistory(h=>changeMarkHistory(h,type));setStatus('');pane.current?.focus({preventScroll:true});
+  setHistory(h=>changeMarkHistory(h,type));leaveRun();setStatus('');pane.current?.focus({preventScroll:true});
  }
  function clearSelection(){setSelectedIds([]);setBatch(unchanged);}
  function pickCounter(id,additive=false){
@@ -166,7 +256,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   const hit=stage.current.getBoundingClientRect(),inside=hit.width>0&&xy[0]>=hit.left&&xy[0]<=hit.right&&xy[1]>=hit.top&&xy[1]<=hit.bottom;
   if(pointers.current.size===1){
    initial.current=[...xy];
-   gesture.current={kind:inside&&e.button===0&&(mode==='select'||(mutable&&item))?mode:'pan',button:e.button,point:normalizedPoint(...xy,hit),last:xy,far:false,pinched:false,trace:[]};
+   gesture.current={kind:inside&&e.button===0&&(['select','select-run'].includes(mode)||(mutable&&item))?mode:'pan',button:e.button,point:normalizedPoint(...xy,hit),last:xy,far:false,pinched:false,trace:[]};
   }else{if(gesture.current)gesture.current.pinched=true;setWorking(null);}
  }
  function pmove(e){
@@ -181,9 +271,12 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
    return;
   }
   const hit=stage.current.getBoundingClientRect(),pt=normalizedPoint(...xy,hit),travel=distance(xy,initial.current);
-  if(g.kind==='pan'||(g.kind==='select'&&(g.far||travel>6))||g.pinched||(g.kind==='count'&&(g.far||travel>6))){
-   if((g.kind==='count'||g.kind==='select')&&!g.far&&!g.pinched)move(xy[0]-initial.current[0],xy[1]-initial.current[1]);else move(xy[0]-old[0],xy[1]-old[1]);
+  if(g.kind==='pan'||((['select','select-run'].includes(g.kind)||g.kind==='linear'&&(lineMode==='points'||calibrating))&&(g.far||travel>6))||g.pinched||(g.kind==='count'&&(g.far||travel>6))){
+   if((g.kind==='count'||['select','select-run'].includes(g.kind)||g.kind==='linear')&&!g.far&&!g.pinched)move(xy[0]-initial.current[0],xy[1]-initial.current[1]);else move(xy[0]-old[0],xy[1]-old[1]);
    g.far=true;
+  }else if(g.kind==='linear'&&lineMode==='freehand'&&!calibrating){
+   if(g.trace.length<238&&distance(xy,g.last)>=3){g.trace.push(pt);g.last=xy;}
+   setWorking({id:'pending',kind:'linear',points:[g.point,...g.trace,pt],color,linePattern,lineWeight});
   }else if(g.kind==='rectangle'||g.kind==='highlight'){
    if(g.kind==='highlight'&&g.trace.length<238&&distance(xy,g.last)>=3){g.trace.push(pt);g.last=xy;}
    setWorking({id:'pending',kind:g.kind,points:g.kind==='highlight'?[g.point,...g.trace,pt]:[g.point,pt],color});
@@ -200,7 +293,19 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
    if(!g.far&&travel<=6)pickCounter(nearestCounter(visible,...xy,stage.current.getBoundingClientRect(),sequence),multi||e.shiftKey);
    return;
   }
+  if(g.kind==='select-run'){
+   if(!g.far&&travel<=6){
+    if(movingRun)moveRun(g.point);
+    else focusRun(nearestRun(visible,...xy,stage.current.getBoundingClientRect()));
+   }
+   return;
+  }
   if(!mutable||!item)return;
+  if(g.kind==='linear'){
+   if(calibrating||lineMode==='points'){if(!g.far&&travel<=6)addLinearPoint(g.point);}
+   else if(travel>6||g.trace.length)setPath([g.point,...g.trace,normalizedPoint(...xy,stage.current.getBoundingClientRect())]);
+   return;
+  }
   const kind=pointerIntent(g.kind,g.far?7:travel,1,g.button);
   if(kind==='pan'||(kind!=='marker'&&travel<6))return;
   const endpoint=normalizedPoint(...xy,stage.current.getBoundingClientRect());
@@ -214,10 +319,28 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   a.href=url;a.download='Internal-takeoff-counts-'+entry.package_date+'.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
+ async function exportTakeoff(){
+  const name=entry.files[file].name,bytes=originalFromArchive(archive.current,file,name);
+  const [{buildTakeoffPdf},{findTitleBlockArea}]=await Promise.all([import('./takeoffPdf.mjs'),import('./drawingStamp.mjs')]);
+  const sheets=entry.files[file].sheets,stampAreas=[];
+  for(let i=0;i<sheets.length;i++){
+   try{
+    const source=await doc.getPage(i+1);
+    stampAreas.push(await findTitleBlockArea(source,(await source.getTextContent()).items));
+   }catch{stampAreas.push(null);}
+  }
+  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const generatedBy=await getGeneratedBy();
+  const pdf=await buildTakeoffPdf({drawing:{bytes,name,sheets,stampAreas},marks,work,file,date,generatedBy});
+  const url=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),a=document.createElement('a');
+  a.href=url;a.download='Internal Takeoff - '+name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  setStatus('Takeoff PDF downloaded with per-sheet counts.');
+ }
  async function save(){
   const db=await client();
-  const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:marks}));
-  setRevision(v);setSavedMarks(marks);onSaved?.();
+  const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:history.marks}));
+  setRevision(v);setSavedMarks(history.marks);onSaved?.();
  }
  async function op(fn){
   setError('');setBusy(true);
@@ -227,34 +350,49 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   <div className="coverage-toolbar coverage-actions" role="group" aria-label="Package actions">
    <h2 id="estimate-package-title">Drawing coverage</h2>
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
-   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);if(active.drawingDraft){setStatus('Draft quantity updated to '+counts.total+'.');pane.current?.focus({preventScroll:true});}})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>
+   {isLinearWorkItem(active)?<button type="button" disabled={!mutable||!onApplyLength||!applyLength||Number(active.qty)===applyLength} onClick={()=>op(async()=>{
+    if(dirty)await save();
+    await onApplyLength(item,applyLength,estimateDirty===true);
+    setStatus('Carried quantity updated to '+applyLength+' LF'+(runChoice?' from R'+runChoice.number:' from all runs for this item')+'.');
+    pane.current?.focus({preventScroll:true});
+   })}>{estimateDirty?'Save estimate & apply':'Apply'} {runChoice?'R'+runChoice.number:lengthSource==='total'?'item total':'selected length'}{applyLength?' · '+applyLength+' LF':''}</button>:
+   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);if(active.drawingDraft){setStatus('Draft quantity updated to '+counts.total+'.');pane.current?.focus({preventScroll:true});}})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>}
    <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
+   <button type="button" title="Internal PDF for the selected drawing. Save drawing marks before downloading." disabled={busy||dirty||!doc||revision===null} onClick={()=>op(exportTakeoff)}>Download takeoff PDF</button>
    <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
+   <button type="button" aria-expanded={showTotals} aria-controls="drawing-takeoff-totals" onClick={()=>setShowTotals(v=>!v)}>{showTotals?'Hide takeoff totals':'Show takeoff totals'}</button>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
   </div>
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Estimate controls">
    <strong>Estimate</strong>
    <label>Work item <select value={item} onChange={e=>{setItem(e.target.value);clearSelection();}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
    {onCreateWorkItem&&<button type="button" disabled={!mutable} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
-   <p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>
+   {isLinearWorkItem(active)?<p className="coverage-counts" aria-live="polite">Item total (whole set): {measuredLength||'—'} LF · Carried: {active.qty} LF</p>:<p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>}
+   {isLinearWorkItem(active)&&<label>Length to apply <select value={lengthSource==='total'&&measuredLength?'total':runChoice?.id||''} onChange={e=>{const value=e.target.value;setLengthSource(value);if(value&&value!=='total')focusRun(value);}}><option value="">Choose a run</option>{measuredLength>0&&<option value="total">All runs for this work item · {measuredLength} LF</option>}{runs.map(run=><option key={run.id} value={run.id}>R{run.number} · {run.feet} LF · {work.find(w=>w.id===run.item)?.name||'Unavailable work item'} · {run.location}</option>)}</select></label>}
+   {!isLinearWorkItem(active)&&runChoice&&mode==='select-run'&&<small>Run R{runChoice.number}: {runChoice.feet} LF. Choose an LF work item to apply this length.</small>}
+   {!isLinearWorkItem(active)&&measuredLength>0&&<span>Measured: {measuredLength} LF. Set the work item quantity unit to LF to apply.</span>}
   </div>
   {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>{estimateDirty?'Save estimate & create and count':'Create and count'}</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing navigation">
    <strong>Drawing</strong>
-   <label>File <select aria-label="Drawing file" value={file} onChange={e=>{setFile(Number(e.target.value));setPage(1);clearSelection();}}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>
-   <label>Sheet <select value={page} onChange={e=>{setPage(Number(e.target.value));clearSelection();}}>{entry.files[file].sheets.map((s,i)=><option key={i} value={i+1}>{[s.number,s.title].filter(Boolean).join(' - ')||'Page '+(i+1)}</option>)}</select></label>
+   <label>File <select aria-label="Drawing file" value={file} onChange={e=>{setFile(Number(e.target.value));setPage(1);clearSelection();leaveRun();}}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>
+   <label>Sheet <select value={page} onChange={e=>{setPage(Number(e.target.value));clearSelection();leaveRun();}}>{entry.files[file].sheets.map((s,i)=><option key={i} value={i+1}>{[s.number,s.title].filter(Boolean).join(' - ')||'Page '+(i+1)}</option>)}</select></label>
    <button type="button" onClick={fit} disabled={!dims}>Fit drawing</button><button type="button" onClick={()=>zoom(1.25)} disabled={!dims} aria-label="Zoom in">+</button><button type="button" onClick={()=>zoom(.8)} disabled={!dims} aria-label="Zoom out">−</button>
-   <label><input type="checkbox" checked={filter} onChange={e=>{setFilter(e.target.checked);clearSelection();}}/> Selected item only</label>
+   <label><input type="checkbox" checked={filter} onChange={e=>{setFilter(e.target.checked);clearSelection();leaveRun();}}/> Selected item only</label>
   </div>
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
    <strong>Tools</strong>
-   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={!['pan','select'].includes(id)&&(!mutable||!item)} onClick={()=>{if(id!==mode)clearSelection();setMode(id);}}>{name}</button>)}
+   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={id==='linear'?!item:!['pan','select','select-run'].includes(id)&&(!mutable||!item)} onClick={()=>{if(id!==mode){clearSelection();leaveRun();}setMode(id);}}>{name}</button>)}
    <button type="button" disabled={!mutable||!history.past.length} onClick={()=>historyStep('undo')}>Undo</button>
    <button type="button" disabled={!mutable||!history.future.length} onClick={()=>historyStep('redo')}>Redo</button>
-   <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):i+1+'. '+m.kind}</option>)}</select></label>
+   <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+m.kind}</option>)}</select></label>
   </div>
-  {['count','rectangle','highlight'].includes(mode)&&<div className="coverage-toolbar" role="group" aria-label="New mark appearance">
+  {['count','rectangle','highlight','linear'].includes(mode)&&<div className="coverage-toolbar" role="group" aria-label="New mark appearance">
    <label>Color <select value={color} onChange={e=>setColor(e.target.value)}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+   {mode==='linear'&&<>
+    <label>Line type <select value={linePattern} onChange={e=>setLinePattern(e.target.value)}>{LINE_PATTERNS.map(pattern=><option key={pattern} value={pattern}>{pattern[0].toUpperCase()+pattern.slice(1)}</option>)}</select></label>
+    <label>Thickness <select value={lineWeight} onChange={e=>setLineWeight(e.target.value)}>{Object.keys(LINE_WEIGHTS).map(weight=><option key={weight} value={weight}>{weight[0].toUpperCase()+weight.slice(1)}</option>)}</select></label>
+   </>}
    {mode==='count'&&<>
     <label>Counter shape <select value={style.markerShape} onChange={e=>setStyle({...style,markerShape:e.target.value})}>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
     <label>Counter size <select value={style.markerSize} onChange={e=>setStyle({...style,markerSize:e.target.value})}>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
@@ -279,14 +417,53 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
     <button type="button" disabled={!mutable||!selected.length} onClick={()=>{if(selected.length===1||window.confirm('Remove '+selected.length+' selected counters?'))removeSelection();}}>Remove selected</button>
    </div>
   </>}
+  {mode==='select-run'&&<div className="coverage-toolbar coverage-group" role="group" aria-label="Edit linear run">
+   <label>Run <select value={pickedRun?.id||''} onChange={e=>focusRun(e.target.value)}><option value="">Choose or click a run</option>{runs.map(run=><option key={run.id} value={run.id}>R{run.number} · {run.feet} LF · {work.find(w=>w.id===run.item)?.name||'Unavailable work item'} · {run.location}</option>)}</select></label>
+   {pickedRun&&runEdit&&<>
+    <label>Move to work item <select disabled={!mutable} value={runEdit.item} onChange={e=>setRunEdit({...runEdit,item:e.target.value})}>{!work.some(w=>w.id===runEdit.item)&&<option value={runEdit.item}>Unavailable work item</option>}{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}</option>)}</select></label>
+    <label>Color <select disabled={!mutable} value={runEdit.color} onChange={e=>setRunEdit({...runEdit,color:e.target.value})}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+    <label>Line type <select disabled={!mutable} value={runEdit.linePattern} onChange={e=>setRunEdit({...runEdit,linePattern:e.target.value})}>{LINE_PATTERNS.map(v=><option key={v}>{v}</option>)}</select></label>
+    <label>Thickness <select disabled={!mutable} value={runEdit.lineWeight} onChange={e=>setRunEdit({...runEdit,lineWeight:e.target.value})}>{Object.keys(LINE_WEIGHTS).map(v=><option key={v}>{v}</option>)}</select></label>
+    <label>Length <select disabled={!mutable} value={runEdit.basis} onChange={e=>setRunEdit({...runEdit,basis:e.target.value})}><option value="keep">Keep {showLength(pickedRun.measurement.distance,pickedRun.measurement.unit)}</option><option value="manual">Enter manually</option><option value="calibrated" disabled={!sheetScale}>Recalculate from sheet scale</option></select></label>
+    {runEdit.basis==='manual'&&<><label>Run length <input inputMode="decimal" size="6" value={runEdit.distance} onChange={e=>setRunEdit({...runEdit,distance:e.target.value})}/></label><label>Units <select value={runEdit.unit} onChange={e=>setRunEdit({...runEdit,unit:e.target.value})}><option value="ft">Feet</option><option value="m">Meters</option></select></label></>}
+    <button type="button" disabled={!mutable||!dims} onClick={editRun}>Apply run edits</button>
+    <button type="button" aria-pressed={movingRun} disabled={!mutable||!dims||!work.some(w=>w.id===pickedRun.item)} onClick={()=>setMovingRun(v=>!v)}>{movingRun?'Cancel move':'Reposition on sheet'}</button>
+    <button type="button" disabled={!mutable} onClick={()=>{change(marks.filter(m=>m.id!==pickedRun.id));leaveRun();setStatus('Run removed. Undo to bring it back, or save drawing marks.');}}>Delete R{pickedRun.runNumber}</button>
+    {movingRun&&<span>Click the new start point. The entire run moves without changing its length.</span>}
+   </>}
+  </div>}
+  {mode==='linear'&&<><div className="coverage-toolbar coverage-group" role="group" aria-label="Linear takeoff controls">
+   <strong>Linear Takeoff</strong>
+   <label>Trace <select value={lineMode} onChange={e=>setLineMode(e.target.value)}><option value="points">Point to point</option><option value="freehand">Freehand</option></select></label>
+   <label>Units <select value={lengthUnit} onChange={e=>setLengthUnit(e.target.value)} disabled={calibrating}><option value="ft">Feet</option><option value="m">Meters</option></select></label>
+   <label>Known length <input inputMode="decimal" size="5" value={known} onChange={e=>setKnown(e.target.value)} /></label>
+   <button type="button" disabled={!mutable||!dims||!(Number(known)>0)||calibrating} onClick={()=>{setError('');setPath([]);setCalibrating(true);}}>Set sheet scale</button>
+   {sheetScale&&<button type="button" disabled={!mutable||calibrating} onClick={()=>setScales(v=>({...v,[sheetKey]:{cleared:true}}))}>Clear scale for now</button>}
+   <label>Manual run length <input inputMode="decimal" size="5" value={manual} onChange={e=>setManual(e.target.value)} disabled={calibrating}/></label>
+   <button type="button" disabled={!mutable||path.length<2||calibrating} onClick={finishRoute}>Finish run</button>
+   {previewLength&&<strong>Trace: {showLength(previewLength.distance,previewLength.unit)}</strong>}
+   <button type="button" disabled={!path.length&&!calibrating} onClick={()=>{setPath([]);setCalibrating(false);setManual('');}}>Cancel trace</button>
+   <span>{calibrating?path.length?'Click the second known point.':'Click the first known point.':sheetScale?'Sheet scale set.':'No scale. Calibrate or enter the run length.'}</span>
+  </div><div className="coverage-toolbar coverage-group" role="group" aria-label="Linear takeoff totals">
+   <strong>This sheet: {showLength(routeTotal(sheetRoutes,shownUnit),shownUnit)} · Work item total: {showLength(routeTotal(itemRoutes,shownUnit),shownUnit)}</strong>
+   {sheetRoutes.length>0&&<details><summary>{sheetRoutes.length} {sheetRoutes.length===1?'run':'runs'} on this sheet</summary>{sheetRoutes.map(m=><div key={m.id}><button type="button" onClick={()=>focusRun(m.id)}>R{m.runNumber} · {showLength(m.measurement.distance,m.measurement.unit)}</button> ({m.measurement.method})</div>)}</details>}
+  </div></>}
   {error&&<p className="coverage-hint" role="alert">{error}</p>}{!error&&status&&<p className="coverage-hint" role="status">{status}</p>}
-  <p className="coverage-hint">WASD or arrows pan; scroll zooms. In Select, Shift-click to add or remove counters.</p>
-  <div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
+  <p className="coverage-hint">WASD or arrows pan; scroll zooms. In Select counter, Shift-click to add or remove counters. Choose Select run to click a numbered route.</p>
+  <div className="drawing-view-with-totals"><div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
    onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
    <div ref={stage} className="coverage-sheet" style={{width:dims?.width??1,height:dims?.height??1,transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')',visibility:dims?'visible':'hidden'}}>
     <canvas ref={canvas} aria-label={'Drawing page '+page}/>
-    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),mode==='select'&&selectedSet.has(m.id),view.scale))}{working&&overlay(working,dims)}</svg>
+    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),(mode==='select'&&selectedSet.has(m.id))||(mode==='select-run'&&runId===m.id),view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
    </div>
-  </div>
+  </div>{showTotals&&<aside id="drawing-takeoff-totals" className="drawing-totals-sidebar" aria-label="Takeoff totals by work item">
+   <header><strong>Takeoff totals</strong><button type="button" aria-label="Close takeoff totals" onClick={()=>setShowTotals(false)}>Close</button></header>
+   {summary.length===0?<p>No devices or runs marked yet.</p>:<ul>{summary.map(row=><li key={row.id}>
+    <strong>{row.title}</strong>
+    {row.count>0&&<div>Devices: <b>{row.sheetCount}</b> on this sheet · <b>{row.count}</b> in set</div>}
+    {row.runs>0&&<div>Length: <b>{showLength(row.sheetLength,lengthUnit)}</b> on this sheet · <b>{showLength(row.length,lengthUnit)}</b> in set</div>}
+   </li>)}</ul>}
+   {dirty&&<small>Includes unsaved marks.</small>}
+  </aside>}</div>
  </section>;
 }

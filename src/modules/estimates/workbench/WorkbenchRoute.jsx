@@ -1,5 +1,7 @@
+import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {attachReviewRevisions,reviewRevisionLabel} from './reviewRevisions.mjs';
-import {applyDrawingCount,createDrawingWorkDraft,workItemsForDrawing} from './drawingCoverage.mjs';
+import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
+import {applyDrawingLength,applyDrawingCount,createDrawingWorkDraft,workItemsForDrawing} from './drawingCoverage.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
 import {loadAssemblyUsage,loadLegacyAssemblyOrigins} from './assemblyUsage.mjs';
@@ -103,7 +105,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const id=selected?.estimate_id;if(!id||personalMode)return;
   let alive=true;
   (async()=>{
-   const db=await client(),r=await db.from('estimate_packages').select('id,package_date,save_revision').eq('estimate_id',id).order('completed_at',{ascending:false}).limit(30);
+   const db=await client(),r=await db.from('estimate_packages').select('id,package_date,save_revision,files').eq('estimate_id',id).order('completed_at',{ascending:false}).limit(30);
    if(r.error)throw r.error;
    if(!r.data.length){if(alive)setCoverageSummary(null);return;}
    const coverage=await db.from('estimate_drawing_coverage').select('package_id,updated_at,marks').in('package_id',r.data.map(p=>p.id)).order('updated_at',{ascending:false}).limit(1).maybeSingle();
@@ -112,7 +114,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
    if(!row){if(alive)setCoverageSummary(null);return;}
    const counts=Object.create(null);
    for(const m of row.marks||[]){if(m.kind==='marker')counts[m.item]=(counts[m.item]||0)+1;}
-   if(alive)setCoverageSummary({id,package:r.data.find(p=>p.id===row.package_id),counts});
+   const pkg=r.data.find(p=>p.id===row.package_id);
+   if(alive)setCoverageSummary({id,package:pkg,counts,lengths:linearQuantityByWorkItem(row.marks||[]),runs:runChoices(row.marks||[],pkg?.files)});
   })().catch(()=>{if(alive)setCoverageSummary(null);});
   return()=>{alive=false;};
  },[selected?.estimate_id,scope,client,coverageRefresh,personalMode]);
@@ -309,6 +312,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   setRows(current=>current.filter(row=>row.estimate_id!==estimateId));dirty.current=false;exit();
  }
  async function submitHandoff(values){
+  requireDraftPricingComplete(active.current?.document);
   await requireBlankAccounting(active.current?.document,client);
   if(saving.current)throw new Error('Wait for the current save to finish.');
   const current=active.current;if(!current?.estimate_id)throw new Error('Save the estimate first.');
@@ -325,6 +329,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
   navigate(url||'/jobs',{state});
  }
  async function approve(document,note){
+  requireDraftPricingComplete(document);
+  requireDraftPricingComplete(active.current?.document);
   await requireBlankAccounting(document,client);
   if(!active.current?.estimate_id)throw new Error('Save the estimate before approval.');
   const db=await client();
@@ -394,6 +400,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const submitted=active.current;submitting.current=true;
   setWorkflow(current=>({...current,busy:true,error:'',success:''}));
   try{
+   requireDraftPricingComplete(submitted.document);
    await requireBlankAccounting(submitted.document,client);
    const db=await client(),response=await db.rpc('submit_v5_estimate_for_review',{p_request_id:crypto.randomUUID(),p_working_copy_id:submitted.personal_id,p_expected_version:submitted.revision,p_reason:reason});
    if(response.error)throw response.error;
@@ -424,6 +431,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   if(standaloneRequest.current?.key!==key)standaloneRequest.current={key,id:crypto.randomUUID()};
   submitting.current=true;setWorkflow(current=>({...current,busy:true,error:'',success:''}));
   try{
+   requireDraftPricingComplete(source.document);
    await requireBlankAccounting(source.document,client);
    const db=await client(),response=await db.rpc('submit_standalone_estimate_review',{p_request_id:standaloneRequest.current.id,p_estimate_id:source.estimate_id,p_expected_revision:source.revision,p_reason:reason});
    if(response.error)throw response.error;
@@ -504,6 +512,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
     const id=crypto.randomUUID();
     await saveDrawingEstimateChange(document=>createDrawingWorkDraft(document,name,id),allowDirtySave);
     return id;
+   }:undefined} onApplyLength={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(item,length,allowDirtySave)=>{
+    await saveDrawingEstimateChange(document=>applyDrawingLength(document,item,length),allowDirtySave);
    }:undefined} onApplyCount={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(item,count,allowDirtySave)=>{
     const keepOpen=workItemsForDrawing(selected.document).some(w=>w.id===item&&w.drawingDraft);
     await saveDrawingEstimateChange(document=>applyDrawingCount(document,item,count),allowDirtySave);

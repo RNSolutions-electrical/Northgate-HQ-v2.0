@@ -102,7 +102,7 @@ export function catalogueResource(material,id){return {id,catalogueId:material.i
 /** Choosing a catalogue item refreshes only its snapshots, not the user's row context. */
 export function selectCatalogueResource(line,material){
  const next={...line,...catalogueResource(material,line.id),qty:line.qty,fixed:line.fixed??false,notes:line.notes??'',stage:line.stage??'Rough-in',priceOverride:false,laborOverride:false};
- delete next.overrideSource;return next;
+ delete next.overrideSource;delete next.priceNotApplicable;delete next.hoursNotApplicable;return next;
 }
 export async function readBlankInventory(client){
  const rows=[];for(let from=0;;from+=1000){const r=await client.from('inventory_cart_candidates_view').select('bin_item_id,item_id,bin_id,bin_code,bin_label,quantity_on_hand,quantity_recorded').order('bin_item_id').range(from,from+999);if(r.error)throw r.error;rows.push(...r.data);if(r.data.length<1000)return rows;}

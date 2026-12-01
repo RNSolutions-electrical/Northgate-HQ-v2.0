@@ -1,3 +1,4 @@
+import {detachResourceRun} from './resourceRunQuantity.mjs';
 import {blankItemPricing} from './blankSlate.mjs';
 // Allowlisted Default recipes; persistence lives in the permission-checked adapter.
 // A recipe is a reviewed pricing snapshot, not a live link to project/catalogue IDs.
@@ -14,7 +15,8 @@ export function prepareRecipe(item,document,{name=item.name,acknowledgeSharedRev
  if(!name?.trim()||name.trim().length>300)throw Error('Recipe name must contain 1–300 characters');
  if(!Array.isArray(item.lines)||item.lines.length>2000||!Array.isArray(item.blankQuotes??[])||(item.blankQuotes??[]).length>500)throw Error('Invalid recipe collections');
  const settings={laborRateOverride:number(item.laborRateOverride??document.rate),blankSlateHardRate:number(item.blankSlateHardRate??document.blankSlateHardRate??document.rate),materialMarkupOverride:number(item.materialMarkupOverride??document.materialMarkup??0)};
- const lines=item.lines.map(line=>{
+ const lines=item.lines.map(resource=>{
+  const line=detachResourceRun(resource,{restore:true});
   if(!line.name?.trim()||line.name.length>1000||(line.unit??'EA').length>100||(line.stage??'Rough-in').length>200)throw Error('Check resource description, unit and stage lengths');
   const out={name:text(line.name),unit:text(line.unit??'EA'),qty:number(line.qty),price:number(line.price),hours:number(line.hours),fixed:line.fixed===true,notes:text(line.notes),stage:text(line.stage??'Rough-in')};
   if(line.blankResourceKind!=null){if(!['material','labor'].includes(line.blankResourceKind))throw Error('Invalid resource kind');out.blankResourceKind=line.blankResourceKind;}

@@ -1,3 +1,6 @@
+import {unfinishedPricingDrafts} from './workDraftReadiness.mjs';
+import {drawingPaint,extendDrawingBottom,findTitleBlockArea,fitPdfText,sheetGeometry} from './drawingStamp.mjs';
+
 export const MAX_BASIS_BYTES=15*1024*1024;
 export const MAX_BASIS_FILES=8;
 export const MAX_BASIS_PAGES=200;
@@ -6,12 +9,6 @@ export function drawingName(input){
  const name=String(input||'Drawing.pdf').normalize('NFC').replace(/^.*[/\\]/,'').replace(/[\u0000-\u001f\u007f]/g,'').trim();
  if(!name||!name.toLowerCase().endsWith('.pdf')||name.length>160)throw Error('Use a PDF with a filename of 160 characters or fewer.');
  return name;
-}
-const clean=s=>String(s??'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,' ').replace(/\s+/g,' ').trim();
-function clipped(s,font,max,size){
- if(font.widthOfTextAtSize(s,size)<=max)return s;
- let text=s;while(text&&font.widthOfTextAtSize(text+'...',size)>max)text=text.slice(0,-1);
- return text+'...';
 }
 export function sheetSuggestion(items,viewport){
  const locations=items.filter(x=>x.str?.trim()&&x.transform).map(x=>{
@@ -32,7 +29,7 @@ export function sheetSuggestion(items,viewport){
  }
  return {number:IDs[0],title};
 }
-export async function inspectDrawing(file,getDocument){
+export async function inspectDrawing(file,getDocument,canvasOptions){
  const name=drawingName(file.name);
  if(!file.size||file.size>MAX_BASIS_BYTES)throw Error('A drawing must be between 1 byte and 15 MiB.');
  const bytes=new Uint8Array(await file.arrayBuffer());
@@ -41,42 +38,46 @@ export async function inspectDrawing(file,getDocument){
  const pdf=await PDFDocument.load(bytes);
  const pages=pdf.getPageCount();
  if(!pages||pages>MAX_BASIS_PAGES)throw Error('Use at most 200 pages per package.');
- let sheets=Array.from({length:pages},()=>({number:'',title:''}));
+ const sheets=Array.from({length:pages},()=>({number:'',title:''})),stampAreas=Array(pages).fill(null);
  if(getDocument){
   const task=getDocument({data:bytes.slice(),isEvalSupported:false});
   try{
    const doc=await task.promise;
    for(let i=0;i<pages;i++){
     const page=await doc.getPage(i+1);
-    sheets[i]=sheetSuggestion((await page.getTextContent()).items,page.getViewport({scale:1}));
+    const items=(await page.getTextContent()).items;
+    sheets[i]=sheetSuggestion(items,page.getViewport({scale:1}));
+    try{stampAreas[i]=await findTitleBlockArea(page,items,canvasOptions);}catch{/* Use the clear margin if the title block could not be checked. */}
     page.cleanup();
    }
   }catch{/* Scanned or unusual PDFs can still be labeled manually. */}
   finally{try{await task.destroy();}catch{/* Nothing to release. */}}
  }
- return {name,bytes,sheets};
+ return {name,bytes,sheets,stampAreas};
 }
-export async function stampDrawing({bytes,name,sheets},date){
- const {PDFDocument,StandardFonts,rgb,degrees}=await import('pdf-lib');
+export async function stampDrawing({bytes,name,sheets,stampAreas},date,generatedBy){
+ const lib=await import('pdf-lib'),{PDFDocument,StandardFonts,rgb}=lib;
  const pdf=await PDFDocument.load(bytes,{updateMetadata:false});
- const font=await pdf.embedFont(StandardFonts.Helvetica);
+ const font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+ const red=rgb(.63,.08,.09);
  if(pdf.getPageCount()!==sheets.length)throw Error('Drawing page metadata does not match the file.');
  for(const [i,page] of pdf.getPages().entries()){
-  const box=page.getCropBox(),media=page.getMediaBox(),angle=((page.getRotation().angle%360)+360)%360;
-  const {x,y,width:w,height:h}=box, pad=34, size=10;
-  // Extend the visible bottom margin instead of covering the title block.
-  const added=angle===90?{x,y,width:w+pad,height:h}:angle===180?{x,y,width:w,height:h+pad}:angle===270?{x:x-pad,y,width:w+pad,height:h}:{x,y:y-pad,width:w,height:h+pad};
-  if(![x,y,w,h].every(Number.isFinite)||w<50||h<50||![0,90,180,270].includes(angle))throw Error('Unsupported drawing page geometry.');
-  const mx=Math.min(added.x,media.x),my=Math.min(added.y,media.y);
-  page.setMediaBox(mx,my,Math.max(added.x+added.width,media.x+media.width)-mx,Math.max(added.y+added.height,media.y+media.height)-my);
-  page.setCropBox(added.x,added.y,added.width,added.height);
-  const band=angle===90?{x:x+w,y,width:pad,height:h}:angle===180?{x,y:y+h,width:w,height:pad}:angle===270?{x:x-pad,y,width:pad,height:h}:{x,y:y-pad,width:w,height:pad};
-  page.drawRectangle({...band,color:rgb(1,1,1)});
-  const t=angle===90?[x+w+pad-8,y+10,0,1,-1,0,h]:angle===180?[x+w-10,y+h+pad-8,-1,0,0,-1,w]:angle===270?[x-pad+8,y+h-10,0,-1,1,0,h]:[x+10,y-pad+8,1,0,0,1,w];
-  const [tx,ty,_dx,_dy,nx,ny,span]=t;
-  const sheet=[sheets[i].number,sheets[i].title].map(clean).filter(Boolean).join(' - ');
-  const lines=['Basis of Estimate | Packaged '+date+' | Page '+(i+1)+' of '+sheets.length,clean(name)+(sheet?' | '+sheet:'')];
-  for(const [j,line] of lines.entries())page.drawText(clipped(line,font,span-20,size),{x:tx+nx*(1-j)*13,y:ty+ny*(1-j)*13,font,size,rotate:degrees(angle),color:rgb(.48,.09,.08)});
+  const g=sheetGeometry(page),paint=drawingPaint(page,g,lib);
+  const candidate=g.unit===1?stampAreas?.[i]:null;
+  const inside=candidate&&candidate.x>=0&&candidate.y>=0&&candidate.width>=130&&candidate.height>=59&&candidate.x+candidate.width<=g.width&&candidate.y+candidate.height<=g.height;
+  const w=Math.min(310,g.width-8),pad=76;
+  const area=inside?candidate:{x:g.width-w-4,y:g.height+4,width:w,height:pad-8};
+  if(!inside){extendDrawingBottom(page,g,pad);paint.rect(0,g.height,g.width,pad,{color:paint.white});}
+  const {x,y,width,height}=area;
+  paint.rect(x,y,width,height,{borderWidth:1.6,borderColor:red,color:rgb(1,.965,.957)});
+  const indent=5,available=width-2*indent;
+  const sheet=[sheets[i].number,sheets[i].title].filter(Boolean).join(' - ');
+  const lines=['BASIS OF ESTIMATE','Generated by: '+(generatedBy||'Name unavailable'),'Generated: '+date+' | Page '+(i+1)+' of '+sheets.length,name,sheet];
+  for(const [j,line] of lines.entries()){
+   if(!line)continue;
+   const face=j===0?bold:font,size=Math.min(j===0?13:9.5, width<85?6:width<135?8.5:Infinity);
+   paint.text(fitPdfText(line,face,available,size),x+indent,y+12+j*10.5,{font:face,size,color:red});
+  }
  }
  return pdf.save();
 }
@@ -102,20 +103,20 @@ export function zipFiles(entries){
 }
 const sha=async bytes=>Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
 export function includeEstimateReports(document,approved=false){
- return approved||document?.blankSlateVersion!==1||(document.entries||[]).some(e=>e.items?.length);
+ return approved||document?.blankSlateVersion!==1||(!unfinishedPricingDrafts(document).length&&(document.entries||[]).some(e=>e.items?.length));
 }
-export async function buildEstimatePackage({drawings,date,estimateId,version,saveRevision,proposal,breakdown}){
+export async function buildEstimatePackage({drawings,date,generatedBy,estimateId,version,saveRevision,proposal,breakdown}){
  if(!drawings.length||drawings.length>MAX_BASIS_FILES||drawings.reduce((n,d)=>n+d.bytes.length,0)>MAX_BASIS_BYTES||drawings.reduce((n,d)=>n+d.sheets.length,0)>MAX_BASIS_PAGES)throw Error('Package limit: 8 PDFs, 15 MiB total, and 200 pages.');
  if(Boolean(proposal)!==Boolean(breakdown))throw Error('Provide both estimate PDFs or save a drawings-only package.');
  const drawingsOnly=!proposal;
  const client=drawingsOnly?[]:[{name:'Proposal.pdf',bytes:proposal}], originals=[],manifest=[];
  for(const [i,drawing] of drawings.entries()){
   const name=drawingName(drawing.name),unique=String(i+1).padStart(2,'0')+' - '+name;
-  const stamped=await stampDrawing(drawing,date);
+  const stamped=await stampDrawing(drawing,date,generatedBy);
   client.push({name:'Stamped drawings/'+unique,bytes:stamped});
   originals.push({name:'Original drawings/'+unique,bytes:drawing.bytes});
   manifest.push({name,originalSha256:await sha(drawing.bytes),stampedSha256:await sha(stamped),sourceDocumentId:drawing.sourceDocumentId||null,sheets:drawing.sheets,...(drawingsOnly?{drawingsOnly:true}:{})});
  }
- const note=utf.encode(JSON.stringify({estimateId,estimateVersion:version,savedRevision:saveRevision,packageDate:date,drawingsOnly,drawings:manifest},null,2));
+ const note=utf.encode(JSON.stringify({estimateId,estimateVersion:version,savedRevision:saveRevision,packageDate:date,generatedBy:generatedBy||null,drawingsOnly,drawings:manifest},null,2));
  return {customer:zipFiles(client),internal:zipFiles([...client,...originals,...(drawingsOnly?[]:[{name:'Internal breakdown.pdf',bytes:breakdown}]),{name:'Drawing basis manifest.json',bytes:note}]),manifest};
 }

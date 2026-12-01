@@ -1,3 +1,4 @@
+import {describeResourceRun} from './resourceRunQuantity.mjs';
 import {blankItemPricing,blankResourceMeasure} from './blankSlate.mjs';
 import {internalEstimateReview} from './internalEstimateReview.mjs';
 
@@ -24,7 +25,7 @@ export function internalEstimateAudit(document,snapshot,{costs=false,notes=false
    const isLabor=resource.blankResourceKind==='labor';
    const ext=measure(resource,quantity),baseQuantity=measure({...resource,hours:0},quantity)?.quantity;
    const perWork=measure(resource,1)?.hours;
-   const basis=resource.fixed?'Locked total; work quantity does not multiply this line':'Per work unit × '+numeric(quantity)+' work units';
+   const basis=resource.drawingRunQuantity?describeResourceRun(resource)+'; work quantity does not multiply this line':resource.fixed?'Locked total; work quantity does not multiply this line':'Per work unit × '+numeric(quantity)+' work units';
    const rows=[
     'Quantity entered: '+numeric(resource.qty)+' '+unit+' | '+basis,
     'Extended quantity'+(replaced?' (reference only)':'')+': '+(baseQuantity==null?'Not recorded':numeric(baseQuantity)+' '+unit)+(resource.stage?' | Stage: '+resource.stage:''),

@@ -24,3 +24,15 @@
 .estimate-coverage-dialog .coverage-group{border-top:1px solid #b7c2d0;padding-top:.28rem}
 .estimate-coverage-dialog .coverage-group>strong{margin-right:.25rem}
 .coverage-sheet svg{overflow:visible}
+.coverage-viewport[data-mode=linear]{cursor:crosshair}
+.coverage-toolbar[aria-label="Linear takeoff controls"] input{width:5ch}
+.drawing-view-with-totals{position:relative;display:flex;gap:.45rem;flex:1;min-height:48px}
+.drawing-view-with-totals>.coverage-viewport{min-width:0}
+.drawing-totals-sidebar{width:min(29%,18rem);min-width:12rem;overflow:auto;border:1px solid #a8b4c2;border-radius:5px;background:#fff;padding:.55rem;color:#1e2a38;font-size:.85rem}
+.drawing-totals-sidebar header{display:flex;justify-content:space-between;align-items:center;gap:.4rem}
+.drawing-totals-sidebar header button{padding:.2rem .4rem}
+.drawing-totals-sidebar ul{list-style:none;padding:0;margin:.4rem 0}
+.drawing-totals-sidebar li{padding:.4rem 0;border-bottom:1px solid #d9e1ea}
+.drawing-totals-sidebar li>strong{overflow-wrap:anywhere}
+.drawing-totals-sidebar li>div{font-size:.81rem}
+@media(max-width:690px){.drawing-totals-sidebar{position:absolute;z-index:1;inset-block:0;inset-inline-end:0;width:min(76%,18rem);box-shadow:0 0 1rem #17253355}}

@@ -91,8 +91,20 @@ export function countsFor(marks,itemId,fileIndex,page){
  const all=marks.filter(m=>m.kind==='marker'&&m.item===itemId);
  return {total:all.length,page:all.filter(m=>m.file===fileIndex&&m.page===page).length};
 }
+export const isLinearWorkItem=item=>item?.workQuantityUnit==='LF';
 export function applyDrawingCount(document,itemId,count){
  if(!Number.isSafeInteger(count)||count<=0)throw Error('Place at least one device marker before applying a drawing count.');
+ if(isLinearWorkItem(workItemsForDrawing(document).find(w=>w.id===itemId)))throw Error('Use linear takeoff for a work item measured in LF.');
+ return replaceDrawingQuantity(document,itemId,count);
+}
+export function applyDrawingLength(document,itemId,length){
+ const item=workItemsForDrawing(document).find(w=>w.id===itemId);
+ if(!isLinearWorkItem(item))throw Error('Set the work item quantity unit to LF before applying a drawing length.');
+ if(!Number.isFinite(length)||length<=0||length>1e9)throw Error('Measure a valid run before applying a drawing length.');
+ if((document.blankWorkDrafts||[]).some(d=>!d.isNew&&d.item?.id===itemId))throw Error('This work item has saved draft edits. Resume the draft and apply the measured length there.');
+ return replaceDrawingQuantity(document,itemId,length);
+}
+function replaceDrawingQuantity(document,itemId,count){
  const included=document.entries.flatMap(e=>e.items).filter(i=>i.id===itemId);
  if(included.length===1)return {...document,entries:document.entries.map(e=>({...e,items:e.items.map(i=>i.id===itemId?{...i,qty:count}:i)}))};
  const drafts=document.blankWorkDrafts||[];

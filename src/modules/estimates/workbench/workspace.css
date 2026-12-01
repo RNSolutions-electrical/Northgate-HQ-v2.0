@@ -83,3 +83,19 @@ label:has(>input[type=checkbox])>input[type=checkbox],.estimate-review-margin>in
 .blank-line-row>.estimate-review-margin,.blank-resource>.estimate-review-margin{position:absolute;inset-inline-start:11px;inset-block-start:14px;display:grid;place-items:center;inline-size:24px;block-size:24px;min-width:0;margin:0}
 .has-review-margin:has(.estimate-review-margin[data-flagged=true]){border-inline-start:3px solid #a56611}
 .estimate-review-margin[data-flagged=true]>input{accent-color:#955705}
+
+.work-price-badges{display:inline-flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0}
+.work-price-badges strong{border:1px solid #a86d13;border-radius:.3rem;background:#fff1ca;color:#573400;padding:.12rem .43rem;font-size:.81rem}
+.work-price-badges strong[data-field="hours"][data-tone="missing"]{border-color:#8769a5;background:#f0e8fa;color:#43255f}
+.work-price-badges strong[data-tone="na"]{border-color:#aab3be;background:#f1f4f7;color:#344354}
+.blank-resource[data-pricing-missing="true"]{border-inline-start:3px solid #b47818}
+.work-pricing-warning{border-inline-start:3px solid #b47818;padding:.35rem .55rem}
+.work-pricing-na{display:flex;align-items:center;gap:.35rem;font-size:.85rem}
+.work-draft-row{border-inline-start:3px solid #b47818}
+.work-draft-state{color:#745022;font-size:.9rem}
+
+.estimate-field-help-row{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+.estimate-field-help{position:relative;margin:.15rem 0}
+.estimate-field-help summary{cursor:pointer;list-style:none;font-size:1rem;line-height:1;padding:.35rem;border-radius:4px}
+.estimate-field-help summary::-webkit-details-marker{display:none}
+.estimate-field-help__text{max-inline-size:36ch;padding:.35rem .5rem;font-size:.84rem;line-height:1.4}
