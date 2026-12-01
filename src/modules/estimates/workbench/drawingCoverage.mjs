@@ -39,9 +39,24 @@ export function createDrawingWorkDraft(document,name,id){
  edit.item.name=description;
  return saveWorkDraft(document,edit);
 }
-export function editCounter(marks,id,style,color){
- return marks.map(m=>m.id===id&&m.kind==='marker'?{...m,...counterStyle(style),color:COVERAGE_COLORS.includes(color)?color:m.color}:m);
+export function toggleCounterSelection(ids,id,additive){
+ if(!id)return additive?ids:[];
+ if(!additive)return [id];
+ return ids.includes(id)?ids.filter(key=>key!==id):[...ids,id];
 }
+export function updateSelectedCounters(marks,ids,changes){
+ const selected=new Set(ids);
+ return marks.map(m=>{
+  if(m.kind!=='marker'||!selected.has(m.id))return m;
+  const prior=counterStyle(m),newFields={};
+  if(COUNTER_SHAPES.includes(changes.markerShape)&&prior.markerShape!==changes.markerShape)newFields.markerShape=changes.markerShape;
+  if(Object.hasOwn(COUNTER_SIZES,changes.markerSize)&&prior.markerSize!==changes.markerSize)newFields.markerSize=changes.markerSize;
+  if(COVERAGE_COLORS.includes(changes.color)&&m.color!==changes.color)newFields.color=changes.color;
+  if(changes.item&&m.item!==changes.item)newFields.item=changes.item;
+  return Object.keys(newFields).length?{...m,...newFields}:m;
+ });
+}
+export function editCounter(marks,id,style,color){return updateSelectedCounters(marks,[id],{...style,color});}
 export function nearestCounter(marks,x,y,rect,sequence){
  const short=Math.min(rect.width,rect.height);
  return marks.filter(m=>m.kind==='marker').map(m=>{
@@ -68,7 +83,7 @@ export function pointerIntent(mode,distance,pointers,button){
  return mode==='rectangle'?'rectangle':mode==='highlight'?'highlight':'pan';
 }
 export function navigationDelta(event){
- if(event.altKey||event.ctrlKey||event.metaKey||event.target?.closest?.('input,textarea,select,button,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'))return null;
+ if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]'))return null;
  const d=event.shiftKey?105:42;
  return {w:[0,d],a:[d,0],s:[0,-d],d:[-d,0],arrowup:[0,d],arrowleft:[d,0],arrowdown:[0,-d],arrowright:[-d,0]}[event.key?.toLowerCase()]||null;
 }

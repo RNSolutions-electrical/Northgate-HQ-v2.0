@@ -20,3 +20,7 @@
 .coverage-viewport[data-mode=select]{cursor:pointer}
 .coverage-count-label{font-weight:800;fill:#172533;stroke:#fff;stroke-linejoin:round;paint-order:stroke}
 @media(max-width:600px){.estimate-coverage-dialog[open]{width:calc(100% - 12px)!important;padding:.45rem}.estimate-coverage-dialog .coverage-toolbar{gap:.2rem .35rem}}
+.estimate-coverage-dialog .coverage-actions h2{font-size:1rem;margin:0 auto 0 0}
+.estimate-coverage-dialog .coverage-group{border-top:1px solid #b7c2d0;padding-top:.28rem}
+.estimate-coverage-dialog .coverage-group>strong{margin-right:.25rem}
+.coverage-sheet svg{overflow:visible}

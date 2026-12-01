@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {counterSequence,workItemsForDrawing,createDrawingWorkDraft,editCounter,nearestCounter,changeMarkHistory,counterStyle,restyleSheetCounters,COUNTER_SIZES,normalizedPoint,drawingCountCsv,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive} from './drawingCoverage.mjs';
+import {toggleCounterSelection,updateSelectedCounters,counterSequence,workItemsForDrawing,createDrawingWorkDraft,editCounter,nearestCounter,changeMarkHistory,counterStyle,restyleSheetCounters,COUNTER_SIZES,normalizedPoint,drawingCountCsv,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive} from './drawingCoverage.mjs';
 import {zipFiles} from './estimatePackage.mjs';
 
 test('a tap counts once, never a drag, pinch or non-count gesture',()=>{
@@ -98,4 +98,32 @@ test('a quick drawing item uses the work draft workflow and is not included or p
  assert.equal(applied.blankWorkDrafts[0].item.qty,14);
  assert.equal(draft.blankWorkDrafts[0].item.qty,1);
  assert.throws(()=>createDrawingWorkDraft(original,'  ','new'));
+});
+
+test('multi-select toggles explicit counters and preserves selection on a blank additive click',()=>{
+ assert.deepEqual(toggleCounterSelection(['a'],'b',true),['a','b']);
+ assert.deepEqual(toggleCounterSelection(['a','b'],'a',true),['b']);
+ assert.deepEqual(toggleCounterSelection(['a'],'',true),['a']);
+ assert.deepEqual(toggleCounterSelection(['a'],'b',false),['b']);
+ assert.deepEqual(toggleCounterSelection(['a'],'',false),[]);
+});
+
+test('bulk move and style only edit the selected counters without changing locations or totals carried',()=>{
+ const a={id:'1',kind:'marker',file:0,page:2,item:'a',color:'#cd2739',points:[[.25,.75]]};
+ const b={...a,id:'2',color:'#2164bd',points:[[.3,.65]],markerShape:'Square'};
+ const other={...a,id:'3'},box={...a,id:'4',kind:'rectangle'};
+ const next=updateSelectedCounters([a,b,other,box],['1','2','4'],{item:'b',markerSize:'Large'});
+ assert.deepEqual(next.map(m=>m.item),['b','b','a','a']);
+ assert.deepEqual(next.map(m=>m.color),[a.color,b.color,other.color,box.color]);
+ assert.equal(next[1].markerShape,'Square');
+ assert.strictEqual(next[0].points,a.points);
+ assert.strictEqual(next[2],other);
+ assert.strictEqual(next[3],box);
+ assert.deepEqual(countsFor(next,'b',0,2),{total:2,page:2});
+});
+
+test('drawing panning accepts toolbar focus but preserves typing, form navigation, and IME',()=>{
+ assert.deepEqual(navigationDelta({key:'d',target:{closest:(s)=>s.includes('button')?{}:null}}),[-42,0]);
+ assert.equal(navigationDelta({key:'w',target:{closest:(s)=>s.includes('select')?{}:null}}),null);
+ assert.equal(navigationDelta({key:'d',isComposing:true}),null);
 });
