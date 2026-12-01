@@ -1,4 +1,6 @@
 import {attachReviewRevisions,reviewRevisionLabel} from './reviewRevisions.mjs';
+import {applyDrawingCount,createDrawingWorkDraft,workItemsForDrawing} from './drawingCoverage.mjs';
+import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
 import {loadAssemblyUsage,loadLegacyAssemblyOrigins} from './assemblyUsage.mjs';
 import {withDraftIdentity} from './draftIdentity.mjs';
@@ -92,9 +94,28 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const library=useRef([]),librarySettings=useRef(null);
  const [handoffs,setHandoffs]=useState({});
  const [associatedJob,setAssociatedJob]=useState(null);
+ const [packageKey,setPackageKey]=useState(null),[estimateDirty,setEstimateDirty]=useState(false),drawingEditorRef=useRef(null);
+ const [coverageRefresh,setCoverageRefresh]=useState(0),[coverageSummary,setCoverageSummary]=useState(null);
  const [checklistConfig,setChecklistConfig]=useState(null);
- const markDirty=useCallback(value=>{dirty.current=value;},[]);
+ const markDirty=useCallback(value=>{dirty.current=value;setEstimateDirty(value);},[]);
  const client=useCallback(async()=>createSupabaseClient(await getSupabaseAccessToken(getToken)),[getToken]);
+ useEffect(()=>{
+  const id=selected?.estimate_id;if(!id||personalMode)return;
+  let alive=true;
+  (async()=>{
+   const db=await client(),r=await db.from('estimate_packages').select('id,package_date,save_revision').eq('estimate_id',id).order('completed_at',{ascending:false}).limit(30);
+   if(r.error)throw r.error;
+   if(!r.data.length){if(alive)setCoverageSummary(null);return;}
+   const coverage=await db.from('estimate_drawing_coverage').select('package_id,updated_at,marks').in('package_id',r.data.map(p=>p.id)).order('updated_at',{ascending:false}).limit(1).maybeSingle();
+   if(coverage.error)throw coverage.error;
+   const row=coverage.data;
+   if(!row){if(alive)setCoverageSummary(null);return;}
+   const counts=Object.create(null);
+   for(const m of row.marks||[]){if(m.kind==='marker')counts[m.item]=(counts[m.item]||0)+1;}
+   if(alive)setCoverageSummary({id,package:r.data.find(p=>p.id===row.package_id),counts});
+  })().catch(()=>{if(alive)setCoverageSummary(null);});
+  return()=>{alive=false;};
+ },[selected?.estimate_id,scope,client,coverageRefresh,personalMode]);
  const loadPricingMaterials=useCallback(async ids=>{
   const current=()=>recipeMounted.current&&recipeActor.current===permissions.userId;
   const token=await getSupabaseAccessToken(bindTokenToActor(getToken,permissions.userId,current)),db=createSupabaseClient(token),rows=[];
@@ -178,319 +199,4 @@ export default function WorkbenchRoute({libraryOnly=false}){
    let snapshotsByEstimate=new Map();
    if(workbenches.length){
     const snapshots=await db.from('estimate_snapshots').select('id,estimate_id,approved_at,approved_by,approval_note,title,customer_name,pricing_total,workbench_document').in('estimate_id',workbenches.map(row=>row.estimate_id)).order('approved_at',{ascending:false});
-    if(snapshots.error)throw snapshots.error;
-    for(const snapshot of snapshots.data||[])if(!snapshotsByEstimate.has(snapshot.estimate_id))snapshotsByEstimate.set(snapshot.estimate_id,snapshot);
-   }
-   const nextRows=await attachReviewRevisions(db,'official',workbenches.map(row=>({...row,snapshot:snapshotsByEstimate.get(row.estimate_id)||null})),'estimate_id');
-   if(generation!==reloadGeneration.current)return;
-   library.current=assemblies;setHandoffs(nextHandoffs);setCatalogue(materials);setRows(nextRows);
-  }catch(e){if(generation===reloadGeneration.current){setRows([]);setError(e.message);}}finally{if(generation===reloadGeneration.current){setLoadedScope(scope);setLoading(false);}}
- },[client,division,libraryOnly,personalMode,reviewMode,archivedMode,scope]);
- useEffect(()=>{if(reviewMode&&location.state?.reviewDestinationId&&reviewRows.length){const row=reviewRows.find(item=>item.destination_id===location.state.reviewDestinationId);if(row)setSelectedReview(row);}},[reviewMode,reviewRows,location.state?.reviewDestinationId]);
- useEffect(()=>{if(!permissions.isLoading&&(permissions.canEstimate||permissions.canApproveEstimates||permissions.canSavePersonalWork))reload();else if(!permissions.isLoading)setLoading(false);return()=>{reloadGeneration.current++;};},[permissions.isLoading,permissions.canEstimate,permissions.canApproveEstimates,permissions.canSavePersonalWork,reload]);
- useEffect(()=>{const warn=e=>{if(dirty.current){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
- async function save(document,updates=[],assembly=null){
-  document=withDraftIdentity(document);
-  if(hasResourceAdjustments(document))await requireBlankAccounting(document,client);
-  if(saving.current)throw new Error('A save is already in progress.');
-  saving.current=true;
-  try{
-   const db=await client();
-   if(personalMode){
-    const priorProposals=document.reviewProposals||{};
-    const savedDocument={...document,reviewProposals:{...priorProposals,
-      ...(assembly?{assembly}:{...(('assembly' in priorProposals)?{assembly:priorProposals.assembly}:{})}),
-      ...(updates.length?{catalogueUpdates:updates}:{...(('catalogueUpdates' in priorProposals)?{catalogueUpdates:priorProposals.catalogueUpdates}:{})})}};
-    const {data,error}=await db.rpc('save_v5_working_copy',{
-     p_request_id:crypto.randomUUID(),p_working_copy_id:active.current?.personal_id||null,
-     p_expected_version:active.current?.revision||null,p_module_key:'estimating',p_work_type:'estimate',
-     p_scope_context:{division},p_payload:savedDocument,p_source_table:null,p_source_record_id:null,p_source_version:null
-    });
-    if(error)throw error;
-    const row={personal_id:data.id,revision:data.version,document:data.payload,updated_at:data.updated_at,
-     estimates:{division,status:data.status},reviewRevision:active.current?.personal_id?(active.current.reviewRevision??null):0,snapshot:null};
-    active.current=row;dirty.current=false;
-    setRows(current=>[row,...current.filter(item=>item.personal_id!==row.personal_id)]);
-    return {...row,document:savedDocument};
-   }
-   const {data,error}=await db.rpc(assembly?'save_workbench_assembly':'save_estimate_workbench',{
-    p_estimate_id:active.current?.estimate_id||null,p_division:division,
-    p_document:document,p_expected_revision:active.current?.revision||null,p_catalogue_updates:updates,
-    ...(assembly?{p_assembly:assembly}:{})
-   });
-   if(error)throw error;
-   data.reviewRevision=active.current?.estimate_id?(active.current.reviewRevision??null):0;
-   data.estimates=active.current?.estimates||{division,status:'draft',version_number:1};
-   active.current=data;dirty.current=false;
-   setRows(current=>[data,...current.filter(r=>r.estimate_id!==data.estimate_id)]);
-   // A refresh failure must not turn a committed transaction into a reported failed save.
-   if(updates.length){try{setCatalogue(await loadCatalogue(db));}catch{setError('Saved successfully. Catalogue refresh failed; reopen before another shared update.');}}
-   if(assembly){try{library.current=await loadAssemblyLibrary(db,division);data.document={...data.document,library:structuredClone(library.current)};}catch{setError('Saved successfully. Library refresh failed; refresh the catalogue before editing shared assemblies again.');}}
-   return data;
-  }finally{saving.current=false;}
- }
- async function saveChecklistDefinition(values){
-  const db=await client(),response=await db.rpc('manage_estimate_checklist',{p_key:values.key,p_label:values.label||null,p_description:values.description||'',p_retire:!!values.retire,p_reason:values.reason||null});
-  if(response.error)throw response.error;
-  await reloadChecklist();
- }
- useEffect(()=>{
-  let valid=true;setAssociatedJob(null);
-  const jobId=selected&&handoffs[selected.estimate_id]?.job_id;
-  if(jobId)client().then(db=>db.from('jobs').select('id,name,job_number,address_line1,address_line2,city,state,postal_code').eq('id',jobId).single()).then(r=>{
-   if(valid&&r.data)setAssociatedJob({...r.data,number:r.data.job_number,address:[r.data.address_line1,r.data.address_line2,r.data.city,r.data.state,r.data.postal_code].filter(Boolean).join(', ')});
-  }).catch(()=>{});
-  return()=>{valid=false;};
- },[selected?.estimate_id,handoffs,client]);
- const catalogueRequest=useRef(null);
- async function catalogueSave(line,material,values){
-  const actor=recipeActor.current;
-  if(!permissions.canEditCatalog||personalMode)throw Error('Catalogue editing is unavailable.');
-  const db=await client();
-  if(!recipeMounted.current||recipeActor.current!==actor)throw Error('Estimate account changed.');
-  const input={p_item_id:material?.id||line.catalogueCandidateId||null,p_division:division,p_values:values,p_expected_updated_at:material?.updated_at||null};
-  const key=JSON.stringify(input);if(catalogueRequest.current?.key!==key)catalogueRequest.current={key,id:crypto.randomUUID()};
-  const response=await db.rpc('save_full_material_catalogue',{...input,p_request_id:catalogueRequest.current.id});
-  if(response.error)throw response.error;
-  if(!recipeMounted.current||recipeActor.current!==actor)throw Error('Estimate account changed.');
-  const saved=catalogueMaterial(response.data.item);
-  catalogueRequest.current=null;
-  if(!material&&line.catalogueCandidateId){
-   setCatalogue([...catalogue.filter(item=>item.id!==saved.id),saved]);
-   return saved;
-  }
-  try{const fresh=await loadCatalogue(db);setCatalogue(fresh);return fresh.find(item=>item.id===saved.id)||saved;}catch{setError('Material saved. Refresh catalogue before another shared edit.');}
-  return saved;
- }
- async function archiveAssembly(item,reason){
-  const db=await client();const {error}=await db.rpc('archive_assembly_library',{p_assembly_id:item.libraryId,p_expected_updated_at:item.updatedAt,p_reason:reason});
-  if(error)throw error;library.current=library.current.filter(a=>a.id!==item.id);
- }
- async function archiveDirectoryRow(row){
-  if(archivePending.current)return;
-  const action=showArchived?'Restore':'Archive';
-  const message=personalMode? action+' this personal copy? The linked official estimate and review history stay unchanged.':action+' this official estimate? Personal copies, approved snapshots and linked jobs stay unchanged.';
-  if(!window.confirm(message))return;
-  archivePending.current=true;setArchiveBusy(true);setError('');
-  try{
-   const db=await client();
-   const response=personalMode?await db.rpc('set_personal_estimate_archived',{p_id:row.personal_id,p_expected_version:row.revision,p_expected_updated_at:row.updated_at,p_archived:!showArchived}):await db.rpc('set_official_estimate_archived',{p_id:row.estimate_id,p_expected_updated_at:row.estimates?.updated_at||row.updated_at,p_archived:!showArchived});
-   if(response.error)throw response.error;
-   await reload();
-  }catch(e){setError(e.message||'Archive action failed. Refresh before trying again.');}
-  finally{archivePending.current=false;setArchiveBusy(false);}
- }
- async function archiveEstimate(reason){
-  if(!active.current?.estimate_id)throw new Error('Save the estimate before archiving it.');
-  const db=await client(),estimateId=active.current.estimate_id;
-  const {error}=await db.rpc('archive_estimate',{p_estimate_id:estimateId,p_reason:reason});
-  if(error)throw error;
-  setRows(current=>current.filter(row=>row.estimate_id!==estimateId));dirty.current=false;exit();
- }
- async function submitHandoff(values){
-  await requireBlankAccounting(active.current?.document,client);
-  if(saving.current)throw new Error('Wait for the current save to finish.');
-  const current=active.current;if(!current?.estimate_id)throw new Error('Save the estimate first.');
-  const db=await client(),{data,error}=await db.rpc('handoff_estimate_to_destination',{
-   p_estimate_id:current.estimate_id,p_expected_revision:current.revision,p_destination:values.destination,
-   p_job_id:values.jobId||null,p_new_job:values.newJob,p_co_number:values.coNumber||null,p_line_targets:values.targets,
-   p_financial_targets:values.financialTargets||{}});
-  if(error)throw error;setHandoffs(h=>({...h,[current.estimate_id]:data}));return data;
- }
- function openHandoff(handoff){
-  if(!handoff?.job_id)return;
-  const state=handoffDestinationState(handoff);
-  const url=handoff.destination==='service_call'?null:jobRecordUrl(handoff.job_id,state.openTab);
-  navigate(url||'/jobs',{state});
- }
- async function approve(document,note){
-  await requireBlankAccounting(document,client);
-  if(!active.current?.estimate_id)throw new Error('Save the estimate before approval.');
-  const db=await client();
-  const {data:snapshotId,error}=await db.rpc('approve_workbench_estimate',{p_estimate_id:active.current.estimate_id,p_approval_note:note||null});
-  if(error)throw error;
-  const snapshotResponse=await db.from('estimate_snapshots').select('id,estimate_id,approved_at,approved_by,approval_note,title,customer_name,pricing_total,workbench_document').eq('id',snapshotId).single();
-  if(snapshotResponse.error)throw snapshotResponse.error;
-  const snapshot=snapshotResponse.data;
-  const next={...active.current,estimates:{...active.current.estimates,status:'approved',submitted_at:snapshot.approved_at},snapshot};
-  active.current=next;setRows(current=>current.map(row=>row.estimate_id===next.estimate_id?next:row));
-  return snapshot;
- }
- async function createRevision(snapshot,reason){
-  const db=await client(),response=await db.rpc('create_workbench_revision',{p_estimate_id:active.current.estimate_id,p_source_snapshot_id:snapshot.id,p_reason:reason});
-  if(response.error)throw response.error;
-  const row=response.data;
-  const header=await db.from('estimates').select('division,status,submitted_at,version_number,revision_of,revision_root_id,source_snapshot_id').eq('id',row.estimate_id).single();
-  if(header.error)throw header.error;
-  const next={...row,estimates:header.data,reviewRevision:0,snapshot:null};
-  active.current=next;dirty.current=false;setRows(current=>[next,...current.filter(r=>r.estimate_id!==next.estimate_id)]);openRecord(next);
- }
- async function loadRateSettings(db){
-  const response=await db.from('assembly_library_settings').select('division,default_rate,updated_at').eq('division',division).single();
-  if(response.error)throw new Error('Assembly Library rates are unavailable. Refresh or contact your administrator.');
-  return response.data;
- }
- async function loadLibraryRates(){
-  const db=await client();const [settings,assemblies]=await Promise.all([loadRateSettings(db),loadAssemblyLibrary(db,division)]);
-  librarySettings.current=settings;library.current=assemblies;return {settings,library:structuredClone(assemblies)};
- }
- async function saveRateSettings(rate,expected){
-  const db=await client(),response=await db.rpc('save_assembly_library_settings',{p_division:division,p_rate:rate,p_expected_updated_at:expected.updated_at});
-  if(response.error)throw response.error;librarySettings.current=response.data;return response.data;
- }
- async function saveLibrary(document,updates,assembly){
-  if(!assembly)throw new Error('Select an assembly to save.');
-  const db=await client(),{data,error}=await db.rpc('save_assembly_library',{p_division:division,p_assembly:assembly});
-  if(error)throw error;
-  const saved={...assembly,id:data.id,libraryId:data.id,updatedAt:null,qty:1,kind:'Assembly',status:'Not started'};
-  library.current=[...library.current.filter(a=>a.id!==saved.id),saved];
-  try{library.current=await loadAssemblyLibrary(db,division);}catch{setError('Saved. Library refresh failed; refresh before further edits.');}
-  return {document:{...document,library:structuredClone(library.current)}};
- }
- async function create(e){
-  e.preventDefault();setCreating(true);setError('');
-  try{const f=new FormData(e.target);active.current=null;const doc=newLaborRates(f.get('template')==='Default'?blankDocument(f.get('name').trim(),f.get('customer').trim()):seed(f.get('name').trim(),f.get('customer').trim(),f.get('template')),librarySettings.current);doc.library=structuredClone(library.current);const row=await save(doc);openRecord(row);}
-  catch(e){setError(e.message);}finally{setCreating(false);}
- }
- function openRecord(row){
-  const id=personalMode?row.personal_id:row.estimate_id;
-  if(!id)return;
-  navigate(estimateRecordUrl(id,personalMode,division),{state:{fromEstimateDirectory:!estimateId}});
- }
- function exit(){
-  if(location.state?.fromEstimateDirectory&&estimateId){navigate(-1);return;}
-  navigate(estimatesSectionUrl(personalMode?'personal':'official',division),{replace:true});
- }
- function switchView(next){
-  navigate(estimatesSectionUrl(next,division));
-  setSelectedReview(null);setWorkflow({reason:'',busy:false,error:'',success:''});setShowArchived(false);
- }
- async function submitPersonal(event){
-  event.preventDefault();
-  if(submitting.current||workflow.busy||!personalMode||active.current?.estimates?.status==='submitted')return;
-  if(dirty.current){setWorkflow(current=>({...current,error:'Save the current estimate before submitting it.'}));return;}
-  const reason=workflow.reason.trim();if(!reason||!active.current?.personal_id)return;
-  const submitted=active.current;submitting.current=true;
-  setWorkflow(current=>({...current,busy:true,error:'',success:''}));
-  try{
-   await requireBlankAccounting(submitted.document,client);
-   const db=await client(),response=await db.rpc('submit_v5_estimate_for_review',{p_request_id:crypto.randomUUID(),p_working_copy_id:submitted.personal_id,p_expected_version:submitted.revision,p_reason:reason});
-   if(response.error)throw response.error;
-   const [next]=await attachReviewRevisions(db,'personal',[{...submitted,estimates:{...submitted.estimates,status:'submitted'}}],'personal_id');
-   setRows(current=>current.map(row=>row.personal_id===next.personal_id?next:row));
-   if(active.current?.personal_id!==submitted.personal_id)return;
-   active.current=next;
-   setWorkflow({reason:'',busy:false,error:'',success:(next.reviewRevision?'Submitted as '+reviewRevisionLabel(next.reviewRevision)+'.':'Submitted for review.')+' The locked payload remains private until a reviewer promotes it.'});
-  }catch(error){if(active.current?.personal_id===submitted.personal_id)setWorkflow(current=>({...current,busy:false,error:error.message||'Submission failed.'}));}finally{submitting.current=false;}
- }
- async function reviewPersonal(decision){
-  const note=workflow.reason.trim();if(!note||!selectedReview||workflow.busy)return;
-  setWorkflow(current=>({...current,busy:true,error:'',success:''}));
-  try{
-   const db=await client();
-   const response=decision==='apply'?(selectedReview.destination_key==='official_estimate'?await db.rpc('apply_v5_estimate_promotion',{p_destination_id:selectedReview.destination_id,p_expected_version:selectedReview.destination_version,p_expected_payload_hash:selectedReview.payload_hash,p_note:note}):await db.rpc('apply_v5_estimate_linked_destination',{p_destination_id:selectedReview.destination_id,p_expected_version:selectedReview.destination_version,p_expected_payload_hash:selectedReview.payload_hash,p_note:note})):await db.rpc('review_v5_change_destination',{p_destination_id:selectedReview.destination_id,p_expected_version:selectedReview.destination_version,p_expected_payload_hash:selectedReview.payload_hash,p_decision:decision,p_note:note});
-   if(response.error)throw response.error;
-   setReviewRows(current=>current.filter(row=>row.destination_id!==selectedReview.destination_id));setSelectedReview(null);
-   setWorkflow({reason:'',busy:false,error:'',success:decision==='apply'?'Promoted to an official draft.':decision==='return'?'Returned to the author.':'Declined and retained in the author history.'});
-  }catch(error){setWorkflow(current=>({...current,busy:false,error:error.message||'Review action failed.'}));}
- }
- async function submitOfficial(event){
-  event.preventDefault();
-  const source=active.current,reason=workflow.reason.trim();
-  if(submitting.current||workflow.busy||personalMode||source?.estimates?.status!=='draft'||!source?.estimate_id||!reason)return;
-  if(saving.current||dirty.current){setWorkflow(current=>({...current,error:'Save the current estimate before submitting it.'}));return;}
-  const key=JSON.stringify([source.estimate_id,source.revision,reason]);
-  if(standaloneRequest.current?.key!==key)standaloneRequest.current={key,id:crypto.randomUUID()};
-  submitting.current=true;setWorkflow(current=>({...current,busy:true,error:'',success:''}));
-  try{
-   await requireBlankAccounting(source.document,client);
-   const db=await client(),response=await db.rpc('submit_standalone_estimate_review',{p_request_id:standaloneRequest.current.id,p_estimate_id:source.estimate_id,p_expected_revision:source.revision,p_reason:reason});
-   if(response.error)throw response.error;
-   const [next]=await attachReviewRevisions(db,'official',[{...source,estimates:{...source.estimates,status:'submitted'}}],'estimate_id');
-   setRows(current=>current.map(row=>row.estimate_id===next.estimate_id?next:row));
-   standaloneRequest.current=null;
-   if(active.current?.estimate_id!==source.estimate_id)return;
-   active.current=next;setWorkflow({reason:'',busy:false,error:'',success:(next.reviewRevision?'Submitted as '+reviewRevisionLabel(next.reviewRevision)+'.':'Submitted for estimate review.')+' No job or service call was created.'});
-  }catch(error){if(active.current?.estimate_id===source.estimate_id)setWorkflow(current=>({...current,busy:false,error:error.message||'Submission failed.'}));}
-  finally{submitting.current=false;}
- }
- async function reviewOfficial(decision){
-  const source=selectedReview,note=workflow.reason.trim();
-  if(reviewing.current||workflow.busy||!source||!note)return;
-  reviewing.current=true;setWorkflow(current=>({...current,busy:true,error:'',success:''}));
-  try{
-   const db=await client(),response=await db.rpc('review_standalone_estimate',{p_request_id:source.destination_id,p_expected_revision:source.destination_version,p_expected_hash:source.payload_hash,p_decision:decision,p_note:note});
-   if(response.error)throw response.error;
-   setReviewRows(current=>current.filter(row=>row.destination_id!==source.destination_id));
-   if(currentReview.current?.destination_id!==source.destination_id)return;
-   setSelectedReview(null);
-   setWorkflow({reason:'',busy:false,error:'',success:decision==='approve'?'Estimate approved. Its snapshot remains in Estimates; linking is optional.':'Returned to an editable estimate draft.'});
-  }catch(error){if(currentReview.current?.destination_id===source.destination_id)setWorkflow(current=>({...current,busy:false,error:error.message||'Review failed.'}));}
-  finally{reviewing.current=false;}
- }
- if(permissions.isLoading||loading)return <p>Loading estimator and material catalogue...</p>;
- if(!permissions.canEstimate&&!permissions.canApproveEstimates&&!permissions.canSavePersonalWork)return <p>Estimate access is required.</p>;
- if(estimateId&&loadedScope!==scope)return <p>Loading estimate...</p>;
- if(estimateId&&!selected)return <section className="workspace-stack"><h2>Estimate unavailable</h2><p>{error?'The estimate could not be loaded.':'This estimate may be archived, unavailable, or outside your access.'}</p><button type="button" className="secondary-button" onClick={exit}>Back to Estimates</button></section>;
- if(!reviewMode&&!librarySettings.current)return <p role="alert">{error||'Assembly Library rate settings are unavailable.'}</p>;
-  if(libraryOnly&&personalOnly)return <p>Shared assembly access requires estimating authority. Personal assemblies remain inside My Estimates.</p>;
- if(libraryOnly)return <>{error&&<p role="alert">{error}</p>}<EditorFrame document={{...newLaborRates(seed('Assembly library'),librarySettings.current),librarySettings:librarySettings.current,library:structuredClone(library.current)}} onSaveLibrarySettings={permissions.canEditCatalog?saveRateSettings:undefined} onLoadLibraryRates={loadLibraryRates} onSave={saveLibrary} permissions={permissions} onDirty={markDirty} onExit={()=>navigate('/estimates')} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} libraryOnly sharedRecipeClient={permissions.canEstimate?recipeSessionClient:undefined} libraryDivision={division} onLoadAssemblyUsage={permissions.canEstimate?readAssemblyUsage:undefined} onLoadAssemblyOrigins={permissions.canEstimate?loadAssemblyOrigins:undefined} onCatalogueMaterial={permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={archiveAssembly}/></>;
- if(selectedReview){
-  if(!['official_estimate','standalone_estimate'].includes(selectedReview.destination_key))return <section className="workspace-stack">
-   <WorkspaceHeader eyebrow={selectedReview.task_type} title={selectedReview.estimate_name||'Shared estimating change'} description={`Submitted by ${selectedReview.submitted_by_name} for ${selectedReview.target_division||'company review'}.`} descriptionIsDiagnostic={false} actions={<button className="secondary-button" type="button" onClick={()=>{setSelectedReview(null);setWorkflow({reason:'',busy:false,error:'',success:''});}}><ArrowLeft size={16}/>Review queue</button>}/>
-   <div className="job-financials-form"><h2>Proposed shared change</h2><p><strong>Submission reason:</strong> {selectedReview.shared_reason}</p><pre className="estimate-review-payload">{JSON.stringify(selectedReview.proposed_payload,null,2)}</pre><label>Review note<textarea value={workflow.reason} onChange={event=>setWorkflow(current=>({...current,reason:event.target.value,error:'',success:''}))} required rows={3}/></label>{workflow.error&&<p role="alert">{workflow.error}</p>}<div className="job-financials-form__actions"><button className="primary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>reviewPersonal('apply')}>Approve and Apply</button><button className="secondary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>reviewPersonal('return')}>Return for Changes</button><button className="secondary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>reviewPersonal('decline')}>Decline</button></div></div>
-  </section>;
-  const reviewDocument={...selectedReview.proposed_payload,library:[]};
-  return <section className="workspace-stack">
-   <WorkspaceHeader eyebrow="Estimate review" title={reviewDocument.name||'Submitted estimate'} description={'Submitted by '+selectedReview.submitted_by_name+' for '+selectedReview.target_division+'.'} descriptionIsDiagnostic={false} actions={<button className="secondary-button" type="button" onClick={()=>{setSelectedReview(null);setWorkflow({reason:'',busy:false,error:'',success:''});}}><ArrowLeft size={16}/>Review queue</button>}/>
-   <div className="job-financials-form">
-    <h2>Review decision</h2><p>{reviewRevisionLabel(selectedReview.reviewRevision)}</p>
-    <p><strong>Submission reason:</strong> {selectedReview.shared_reason}</p>
-    <label>Review note<textarea value={workflow.reason} onChange={event=>setWorkflow(current=>({...current,reason:event.target.value,error:'',success:''}))} required rows={3} placeholder="Required for promotion, return, or decline"/></label>
-    {workflow.error&&<p role="alert">{workflow.error}</p>}
-    {workflow.success&&<p role="status">{workflow.success}</p>}
-    <div className="job-financials-form__actions">
-     <button className="primary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>selectedReview.destination_key==='standalone_estimate'?reviewOfficial('approve'):reviewPersonal('apply')}>{selectedReview.destination_key==='standalone_estimate'?'Approve estimate':'Promote to Official Draft'}</button>
-     <button className="secondary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>selectedReview.destination_key==='standalone_estimate'?reviewOfficial('return'):reviewPersonal('return')}>Return for Changes</button>
-     {selectedReview.destination_key!=='standalone_estimate'&&<button className="secondary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>reviewPersonal('decline')}>Decline</button>}
-    </div>
-   </div>
-   <EditorFrame document={reviewDocument} permissions={{...permissions,personalOnly:false,personalLocked:true}} onDirty={()=>{}} onExit={()=>setSelectedReview(null)} onReloadLibrary={async()=>[]}/>
-  </section>;
- }
- if(selected){
-  const approvedSnapshot=selected.snapshot||null;
-  const document={...(approvedSnapshot?.workbench_document||selected.document),approvedAt:approvedSnapshot?.approved_at||null,libraryDefaultRateCurrent:librarySettings.current?.default_rate,library:structuredClone(library.current)};
-  const personalLocked=personalMode&&!['draft','returned','declined'].includes(selected.estimates?.status);
-  const officialPending=!personalMode&&selected.estimates?.status==='submitted',officialApproved=!personalMode&&selected.estimates?.status==='approved';
-  return <section className="workspace-stack">
-   {error&&<p role="alert">{error}</p>}
-   <p className="estimate-review-revision">{reviewRevisionLabel(selected.reviewRevision)}</p>
-   {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
-   {!personalMode&&permissions.canEstimate&&<PersonalEstimateSubmission key={'submission:'+selected.estimate_id} routeKey={location.key} locked={officialPending||officialApproved} lockedLabel={officialApproved?'Approved estimate':'Submitted for review'} lockedMessage={officialApproved?'Approved snapshot retained in Estimates. Linking to a destination is optional.':'This saved estimate is locked while awaiting a review decision.'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitOfficial}/>}
-   {officialPending&&permissions.canApproveEstimates&&<button type="button" className="secondary-button" onClick={()=>switchView('review')}>Review submission</button>}
-   <EditorFrame fitViewport key={selected.estimate_id||selected.personal_id} recipeClient={!personalMode&&permissions.canEstimate&&!officialPending&&!officialApproved?recipeSessionClient:undefined} recipeDivision={division} onLoadPricingMaterials={!personalLocked&&!officialPending&&!officialApproved?loadPricingMaterials:undefined} document={document} onLoadLibraryRates={loadLibraryRates} onSave={save} onApprove={personalMode?undefined:approve} approvedSnapshot={approvedSnapshot} onCatalogueMaterial={!personalMode&&permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={personalMode?undefined:archiveAssembly} onArchiveEstimate={!personalMode&&!officialPending&&permissions.canArchiveRecords?archiveEstimate:undefined} onCreateRevision={personalMode?undefined:createRevision} version={selected.estimates?.version_number||1} onOpenOriginal={!personalMode&&selected.estimates?.revision_of?()=>{const original=rows.find(r=>r.estimate_id===selected.estimates.revision_of);if(!original){setError('The previous version is unavailable. Return to All estimates and refresh.');return;}openRecord(original);}:undefined} permissions={{...permissions,personalOnly:personalMode,personalLocked:personalLocked||officialPending,canApproveEstimates:permissions.canApproveEstimates&&!officialPending}} onDirty={markDirty} onExit={exit} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} accountingClient={client} handoffClient={personalMode?undefined:client} onHandoff={personalMode?undefined:submitHandoff} onOpenHandoff={personalMode?undefined:openHandoff} existingHandoff={personalMode?null:handoffs[selected.estimate_id]} checklistConfig={checklistConfig} onReloadChecklist={reloadChecklist} canManageChecklist={!personalMode&&permissions.canEditCatalog} isDeveloper={permissions.canAccessDeveloper} onChecklistDefinition={personalMode?undefined:saveChecklistDefinition} associatedJob={personalMode?null:associatedJob} onOpenJob={personalMode?undefined:()=>openHandoff(handoffs[selected.estimate_id])}/>
-
-  </section>;
- }
- return <section className="workspace-stack">
-  <WorkspaceHeader eyebrow="Workspace" title={reviewMode?'Estimate review queue':personalMode?'My Estimates':division+' Estimates'} description={reviewMode?'Review exact submitted payloads before promoting, returning, or declining them.':personalMode?'Private working estimates remain unpublished until submitted for review.':'Build pricing, prepare a client proposal, and retain approved versions.'} descriptionIsDiagnostic={false} actions={<><span className="estimate-workbench-directory-links">{!personalOnly&&view!=='official'&&<button className="secondary-button" type="button" onClick={()=>switchView('official')}>Official estimates</button>}{!personalOnly&&view!=='personal'&&<button className="secondary-button" type="button" onClick={()=>switchView('personal')}>My Estimates</button>}{permissions.canApproveEstimates&&view!=='review'&&<button className="secondary-button" type="button" onClick={()=>switchView('review')}>Review submissions</button>}{!personalMode&&!reviewMode&&<button className="secondary-button" type="button" onClick={()=>navigate('/estimates/assemblies')}>Assembly library</button>}</span><button className="secondary-button" type="button" onClick={reload}><RefreshCw size={16}/>Refresh</button></>}/>
-  {error&&<p role="alert">{error}</p>}
-  {workflow.error&&<p role="alert">{workflow.error}</p>}
-  {workflow.success&&<p role="status">{workflow.success}</p>}
-  {!reviewMode&&!showArchived&&(permissions.canEstimate||personalMode)&&<form className="job-financials-form estimate-create-form" onSubmit={create}>
-   <h2>Create estimate</h2><div className="estimate-create-grid">
-    <label>Project name (optional for drafts)<input type="text" name="name" placeholder="A timestamp will name this draft"/></label><label>Customer (optional for drafts)<input type="text" name="customer"/></label>
-    <label>Template<select name="template" defaultValue="Default"><option value="Default">Default</option>{Object.keys(sections).map(s=><option key={s}>{s}</option>)}</select></label>
-   <button className="primary-button" disabled={creating||!!error}><Plus size={16}/>{creating?'Creating...':'Create estimate'}</button></div>
-  </form>}
-  {!reviewMode&&<div><button type="button" className="secondary-button" disabled={archiveBusy} onClick={()=>{setRows([]);setShowArchived(value=>!value);}}>{showArchived?'Show active estimates':'Show archived estimates'}</button><p>{showArchived?'Archived estimates are retained for recovery. Restore an estimate before opening it.':personalMode?'Archiving a personal copy only hides it from this list. Official estimates stay unchanged.':'Archiving retains approved versions and linked job history.'}</p></div>}
-  <EstimateDirectory archived={showArchived} busy={archiveBusy} onArchive={!reviewMode&&(personalMode||(permissions.canEstimate&&permissions.canArchiveRecords))?archiveDirectoryRow:undefined} rows={reviewMode ? reviewRows : rows} reviewMode={reviewMode} personalMode={personalMode}
-    onOpen={row => {
-      if(showArchived)return;
-      if (reviewMode) { setWorkflow({reason:'',busy:false,error:'',success:''}); setSelectedReview(row); }
-      else { openRecord(row); }
-    }}/>
-
- </section>;
-}
+    if(snapshots.error)th

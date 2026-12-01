@@ -1,0 +1,137 @@
+import EstimateDrawingCoverage from './EstimateDrawingCoverage.jsx';
+import './drawingCoverage.css';
+import React,{useEffect,useRef,useState} from 'react';
+import {buildEstimatePackage,inspectDrawing,MAX_BASIS_BYTES,MAX_BASIS_FILES} from './estimatePackage.mjs';
+import {exportDraftProposalPdf,exportApprovedProposalPdf,exportInternalEstimateAuditPdf} from './proposalPdf.mjs';
+
+const BUCKET='estimate-packages-private';
+const dateStamp=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const errorText=error=>error?.message||'The package operation failed.';
+function take(result){if(result.error)throw Error(errorText(result.error));return result.data;}
+async function drawingParser(){
+ const [pdfjs,worker]=await Promise.all([import('pdfjs-dist'),import('pdfjs-dist/build/pdf.worker.mjs?url')]);
+ pdfjs.GlobalWorkerOptions.workerSrc=worker.default;
+ return pdfjs.getDocument;
+}
+function downloadBlob(blob,name){
+ const url=URL.createObjectURL(blob),link=document.createElement('a');
+ link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyCount,onCreateWorkItem,onCoverageSaved,estimateDirty}){
+ const dialog=useRef(null);
+ const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false);
+ const [drawings,setDrawings]=useState([]),[jobs,setJobs]=useState(null),[job,setJob]=useState(defaultJob||''),[docs,setDocs]=useState([]),[doc,setDoc]=useState('');
+ const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[history,setHistory]=useState([]);
+ const estimateId=estimate.estimate_id,saveRevision=estimate.revision,version=estimate.estimates?.version_number||1;
+ const confirm=(row,i,field,value)=>setDrawings(ds=>ds.map((d,n)=>n!==row?d:{...d,sheets:d.sheets.map((s,j)=>j===i?{...s,[field]:value}:s)}));
+ async function refresh(db){setHistory(take(await db.from('estimate_packages').select('id,estimate_version,save_revision,package_date,completed_at,files').eq('estimate_id',estimateId).order('completed_at',{ascending:false}).limit(30)));}
+ useEffect(()=>{
+  const node=dialog.current;node.showModal();
+  client().then(refresh).catch(e=>setError(errorText(e)));
+  return()=>{if(node.open)node.close();};
+ },[]);
+ useEffect(()=>{
+  setDocs([]);setDoc('');
+  if(!job||!jobs)return;
+  let valid=true;
+  client().then(db=>db.from('documents').select('id,storage_path,file_name,file_size_bytes,mime_type').eq('owner_type','job').eq('owner_id',job).is('archived_at',null).or('mime_type.eq.application/pdf,file_name.ilike.%.pdf').order('created_at',{ascending:false}).limit(250)).then(r=>{if(valid)setDocs(take(r));}).catch(e=>{if(valid)setError(errorText(e));});
+  return()=>{valid=false;};
+ },[job,jobs]);
+ async function operation(label,fn){
+  setBusy(true);setStatus(label);setError('');
+  try{await fn();}catch(e){setStatus('');setError(errorText(e));}finally{setBusy(false);}
+ }
+ async function chooseJobs(){await operation('Loading available jobs…',async()=>{
+  const db=await client(),all=[];
+  for(let offset=0;offset<2500;offset+=250){
+   const batch=take(await db.from('jobs').select('id,name,job_number').is('archived_at',null).order('name').order('id').range(offset,offset+249));
+   all.push(...batch);if(batch.length<250)break;
+  }
+  setJobs(all);setStatus('');
+ });}
+ async function addFiles(list,sourceDocumentId){
+  if(!list.length)return;
+  if(drawings.length+list.length>MAX_BASIS_FILES||drawings.reduce((a,v)=>a+v.bytes.length,0)+list.reduce((n,v)=>n+v.size,0)>MAX_BASIS_BYTES)throw Error('Use at most eight PDFs and 15 MiB total.');
+  const parse=await drawingParser().catch(()=>undefined),added=[];
+  for(const file of list)added.push({...await inspectDrawing(file,parse),sourceDocumentId});
+  if([...drawings,...added].reduce((n,d)=>n+d.sheets.length,0)>200)throw Error('Use at most 200 drawing pages per package.');
+  setDrawings(rows=>[...rows,...added]);
+  setStatus('Drawings ready. Review sheet labels before creating the package.');
+ }
+ async function addExisting(){
+  await operation('Copying existing drawing…',async()=>{
+   const db=await client(),selected=docs.find(d=>d.id===doc);
+   if(!selected)throw Error('Choose a drawing.');
+   const source=take(await db.from('documents').select('id,storage_path,file_name,file_size_bytes').eq('id',selected.id).eq('owner_type','job').eq('owner_id',job).is('archived_at',null).single());
+   if(source.file_size_bytes>MAX_BASIS_BYTES)throw Error('The selected file exceeds 15 MiB.');
+   const bytes=take(await db.storage.from('northgate-files').download(source.storage_path));
+   await addFiles([new File([bytes],source.file_name,{type:'application/pdf'})],source.id);
+  });
+ }
+ async function create(){
+  await operation('Building stamped drawings and PDFs…',async()=>{
+   assertCurrent();
+   const source=approved||estimate.document;
+   const [proposal,breakdown]=await Promise.all([approved?exportApprovedProposalPdf(approved):exportDraftProposalPdf(source),exportInternalEstimateAuditPdf(source,{approved:!!approved,costs:true,notes:true})]);
+   const date=dateStamp(),id=crypto.randomUUID();
+   const result=await buildEstimatePackage({drawings,date,estimateId,version,saveRevision,proposal,breakdown});
+   if(result.internal.size>41943040||result.customer.size>41943040)throw Error('The generated package exceeds the 40 MiB storage limit.');
+   assertCurrent();
+   const db=await client(),bucket=db.storage.from(BUCKET),path=estimateId+'/'+id+'/';
+   take(await db.from('estimate_packages').insert({id,estimate_id:estimateId,estimate_version:version,save_revision:saveRevision,package_date:date,estimate_status:approved?'approved':'draft',files:result.manifest}));
+   setStatus('Saving the two private ZIP archives…');
+   for(const kind of ['internal','customer'])take(await bucket.upload(path+kind+'.zip',result[kind],{contentType:'application/zip',upsert:false}));
+   assertCurrent();
+   take(await db.rpc('finalize_estimate_package',{p_id:id}));
+   setDrawings([]);setStatus('Package saved. Choose which ZIP to download below.');
+   try{await refresh(db);}catch{setStatus('Package saved. Reopen this dialog to refresh package history.');}
+  });
+ }
+ async function download(entry,kind){
+  await operation('Preparing ZIP download…',async()=>{
+   const db=await client(),file=take(await db.storage.from(BUCKET).download(estimateId+'/'+entry.id+'/'+kind+'.zip'));
+   downloadBlob(file,'Estimate-v'+entry.estimate_version+'-save-'+entry.save_revision+'-'+entry.package_date+'-'+kind+'.zip');
+   setStatus('');
+  });
+ }
+ function close(){
+  if(busy)return;
+  if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
+ }
+ return <dialog ref={dialog} className={coverage?'estimate-coverage-dialog':undefined} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
+  {coverage?<EstimateDrawingCoverage key={coverage.id} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onClose={close} onDirty={setCoverageDirty} onApplyCount={onApplyCount} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved}/>:<>
+  <h2 id="estimate-package-title">Estimate packages</h2>
+  <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
+  {canCreate&&<fieldset disabled={busy}>
+   <legend>Add drawings</legend>
+   <label>Upload PDF drawings <input type="file" accept="application/pdf,.pdf" multiple onChange={e=>{const files=[...e.target.files];e.target.value='';if(files.length)void operation('Reading PDF drawings…',()=>addFiles(files));}}/></label>
+   {!jobs?<button type="button" onClick={chooseJobs}>Choose from job documents</button>:<>
+    <label>Job <select value={job} onChange={e=>setJob(e.target.value)}><option value="">Select an accessible job</option>{jobs.map(j=><option key={j.id} value={j.id}>{[j.job_number,j.name].filter(Boolean).join(' · ')}</option>)}</select></label>
+    <label>Job PDF <select value={doc} onChange={e=>setDoc(e.target.value)}><option value="">Select an accessible PDF</option>{docs.map(d=><option key={d.id} value={d.id}>{d.file_name}</option>)}</select></label>
+    <button type="button" onClick={addExisting} disabled={!doc}>Copy drawing into package</button>
+   </>}
+   {drawings.length>0&&<p>Review or edit detected labels. Leave unknown fields blank. Stamps add a margin below each sheet; the original PDFs stay unchanged.</p>}
+   {drawings.map((d,k)=><details key={k}>
+    <summary>{d.name} · {d.sheets.length} {d.sheets.length===1?'page':'pages'}</summary>
+    <button type="button" onClick={()=>setDrawings(r=>r.filter((_,i)=>i!==k))}>Remove drawing</button>
+    {d.sheets.map((s,i)=><div key={i}>
+     <strong>Page {i+1} of {d.sheets.length} </strong>
+     <label>Sheet number <input maxLength={32} value={s.number} onChange={e=>confirm(k,i,'number',e.target.value)}/></label>
+     <label>Sheet title <input maxLength={120} value={s.title} onChange={e=>confirm(k,i,'title',e.target.value)}/></label>
+    </div>)}
+   </details>)}
+   <button type="button" className="primary-button" onClick={create} disabled={!drawings.length}>Create and save package</button>
+  </fieldset>}
+  {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
+  <h3>Saved packages</h3>
+  <p>The customer ZIP contains only the proposal and stamped drawings. Check drawings for any internal markups before sharing.</p>
+  {history.length?history.map(entry=><div key={entry.id}>
+   <p>{new Date(entry.completed_at).toLocaleString()} · Version {entry.estimate_version} · Saved state {entry.save_revision} · {entry.files.length} drawing {entry.files.length===1?'file':'files'}</p>
+   <button type="button" disabled={busy} onClick={()=>download(entry,'customer')}>Download customer ZIP</button>
+   <button type="button" disabled={busy} onClick={()=>download(entry,'internal')}>Download internal ZIP</button>
+   <button type="button" disabled={busy} onClick={()=>setCoverage(entry)}>Open drawing coverage</button>
+  </div>):<p>No saved packages for this estimate version.</p>}
+  </>}
+  {!coverage&&<p><button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button></p>}
+ </dialog>;
+}

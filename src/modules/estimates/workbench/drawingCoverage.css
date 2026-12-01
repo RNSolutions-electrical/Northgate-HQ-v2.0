@@ -1,0 +1,26 @@
+.coverage-controls{display:grid;gap:.4rem}
+.coverage-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem}
+.coverage-toolbar select{max-width:245px}
+.coverage-toolbar button[aria-pressed=true]{background:#234675;color:#fff}
+.coverage-hint{margin:.25rem 0}
+.coverage-viewport{height:min(55vh,680px);min-height:270px;overflow:hidden;position:relative;touch-action:none;background:#243141;border:1px solid #4b607c;border-radius:5px;cursor:grab;contain:layout paint;overscroll-behavior:contain}
+.coverage-viewport:focus{outline:2px solid #3c8df6;outline-offset:2px}
+.coverage-viewport[data-mode=count],.coverage-viewport[data-mode=rectangle],.coverage-viewport[data-mode=highlight]{cursor:crosshair}
+.coverage-sheet{position:absolute;top:0;left:0;transform-origin:top left;pointer-events:none;background:#fff}
+.coverage-sheet canvas,.coverage-sheet svg{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.estimate-coverage-dialog[open]{box-sizing:border-box;display:flex;flex-direction:column;gap:.35rem;height:96dvh;max-height:96dvh!important;padding:.75rem}
+.estimate-coverage-dialog>h2{margin:0;font-size:1rem}
+.estimate-coverage-dialog .coverage-controls{display:flex;flex-direction:column;flex:1;min-height:0;gap:.3rem}
+.estimate-coverage-dialog .coverage-toolbar{flex:none;gap:.22rem .45rem;font-size:.82rem}
+.estimate-coverage-dialog .coverage-toolbar button,.estimate-coverage-dialog .coverage-toolbar select,.estimate-coverage-dialog .coverage-toolbar input:not([type=checkbox]){font-size:inherit;min-height:0;padding:.25rem .4rem;margin:0}
+.estimate-coverage-dialog .coverage-toolbar label{display:inline-flex;align-items:center;gap:.3rem}
+.estimate-coverage-dialog .coverage-toolbar select{max-width:min(200px,46vw)}
+.estimate-coverage-dialog .coverage-counts,.estimate-coverage-dialog .coverage-hint{margin:0;font-size:.78rem}
+.estimate-coverage-dialog .coverage-viewport{flex:1;min-height:48px;height:auto}
+.coverage-viewport[data-mode=select]{cursor:pointer}
+.coverage-count-label{font-weight:800;fill:#172533;stroke:#fff;stroke-linejoin:round;paint-order:stroke}
+@media(max-width:600px){.estimate-coverage-dialog[open]{width:calc(100% - 12px)!important;padding:.45rem}.estimate-coverage-dialog .coverage-toolbar{gap:.2rem .35rem}}
+.estimate-coverage-dialog .coverage-actions h2{font-size:1rem;margin:0 auto 0 0}
+.estimate-coverage-dialog .coverage-group{border-top:1px solid #b7c2d0;padding-top:.28rem}
+.estimate-coverage-dialog .coverage-group>strong{margin-right:.25rem}
+.coverage-sheet svg{overflow:visible}
