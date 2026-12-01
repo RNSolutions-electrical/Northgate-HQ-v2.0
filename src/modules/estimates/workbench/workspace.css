@@ -84,3 +84,13 @@ dialog:has(.report-preview){width:calc(100% - 32px);max-width:1100px;max-height:
 
 /* Internal work-item review status is visible without opening each item. */
 .estimate-review-badge{display:inline-block;margin:0 0 .35rem;padding:.2rem .5rem;border-radius:.3rem;background:#fff0c7;color:#633900;font-size:.82rem}
+
+.work-price-badges{display:inline-flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0}
+.work-price-badges strong{border:1px solid #a86d13;border-radius:.3rem;background:#fff1ca;color:#573400;padding:.12rem .43rem;font-size:.81rem}
+.work-price-badges strong[data-field="hours"][data-tone="missing"]{border-color:#8769a5;background:#f0e8fa;color:#43255f}
+.work-price-badges strong[data-tone="na"]{border-color:#aab3be;background:#f1f4f7;color:#344354}
+.blank-resource[data-pricing-missing="true"]{border-inline-start:3px solid #b47818}
+.work-pricing-warning{border-inline-start:3px solid #b47818;padding:.35rem .55rem}
+.work-pricing-na{display:flex;align-items:center;gap:.35rem;font-size:.85rem}
+.work-draft-row{border-inline-start:3px solid #b47818}
+.work-draft-state{color:#745022;font-size:.9rem}

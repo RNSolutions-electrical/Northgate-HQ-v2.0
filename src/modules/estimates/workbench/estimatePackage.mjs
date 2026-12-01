@@ -1,3 +1,4 @@
+import {unfinishedPricingDrafts} from './workDraftReadiness.mjs';
 import {drawingPaint,extendDrawingBottom,findTitleBlockArea,fitPdfText,sheetGeometry} from './drawingStamp.mjs';
 
 export const MAX_BASIS_BYTES=15*1024*1024;
@@ -102,7 +103,7 @@ export function zipFiles(entries){
 }
 const sha=async bytes=>Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
 export function includeEstimateReports(document,approved=false){
- return approved||document?.blankSlateVersion!==1||(document.entries||[]).some(e=>e.items?.length);
+ return approved||document?.blankSlateVersion!==1||(!unfinishedPricingDrafts(document).length&&(document.entries||[]).some(e=>e.items?.length));
 }
 export async function buildEstimatePackage({drawings,date,generatedBy,estimateId,version,saveRevision,proposal,breakdown}){
  if(!drawings.length||drawings.length>MAX_BASIS_FILES||drawings.reduce((n,d)=>n+d.bytes.length,0)>MAX_BASIS_BYTES||drawings.reduce((n,d)=>n+d.sheets.length,0)>MAX_BASIS_PAGES)throw Error('Package limit: 8 PDFs, 15 MiB total, and 200 pages.');

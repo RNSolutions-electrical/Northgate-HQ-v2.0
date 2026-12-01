@@ -1,3 +1,4 @@
+import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {money} from './model.mjs';
 import {sumPricing} from './pricing.mjs';
 import {proposalFields,proposalScopeItems,proposalScopePrices} from './proposal.mjs';
@@ -7,6 +8,7 @@ import {internalEstimateReview} from './internalEstimateReview.mjs';
 import {internalEstimateAudit} from './internalEstimateAudit.mjs';
 
 export async function exportDraftProposalPdf(document){
+ requireDraftPricingComplete(document);
  proposalCharges(0,document.proposal);
  return buildProposal(document,sumPricing(document.entries.flatMap(e=>e.items),document).price,{draft:true});
 }

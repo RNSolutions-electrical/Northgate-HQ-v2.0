@@ -131,7 +131,7 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
      <label>Sheet title <input maxLength={120} value={s.title} onChange={e=>confirm(k,i,'title',e.target.value)}/></label>
     </div>)}
    </details>)}
-   {drawingsOnly&&<p>Save drawings to start takeoff. Proposal and audit PDFs are added only to packages created after work is included.</p>}
+   {drawingsOnly&&<p>Save drawings to start takeoff. Proposal and audit PDFs are added only once work is included and incomplete pricing drafts are resolved.</p>}
    <button type="button" className="primary-button" onClick={create} disabled={!drawings.length}>{drawingsOnly?'Save drawings for takeoff':'Create and save package'}</button>
   </fieldset>}
   {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}

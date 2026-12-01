@@ -1,3 +1,4 @@
+import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {applyDrawingCount,createDrawingWorkDraft,workItemsForDrawing} from './drawingCoverage.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
@@ -303,6 +304,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   setRows(current=>current.filter(row=>row.estimate_id!==estimateId));dirty.current=false;exit();
  }
  async function submitHandoff(values){
+  requireDraftPricingComplete(active.current?.document);
   await requireBlankAccounting(active.current?.document,client);
   if(saving.current)throw new Error('Wait for the current save to finish.');
   const current=active.current;if(!current?.estimate_id)throw new Error('Save the estimate first.');
@@ -319,6 +321,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
   navigate(url||'/jobs',{state});
  }
  async function approve(document,note){
+  requireDraftPricingComplete(document);
+  requireDraftPricingComplete(active.current?.document);
   await requireBlankAccounting(document,client);
   if(!active.current?.estimate_id)throw new Error('Save the estimate before approval.');
   const db=await client();
@@ -388,6 +392,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const submitted=active.current;submitting.current=true;
   setWorkflow(current=>({...current,busy:true,error:'',success:''}));
   try{
+   requireDraftPricingComplete(submitted.document);
    await requireBlankAccounting(submitted.document,client);
    const db=await client(),response=await db.rpc('submit_v5_estimate_for_review',{p_request_id:crypto.randomUUID(),p_working_copy_id:submitted.personal_id,p_expected_version:submitted.revision,p_reason:reason});
    if(response.error)throw response.error;
@@ -418,6 +423,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   if(standaloneRequest.current?.key!==key)standaloneRequest.current={key,id:crypto.randomUUID()};
   submitting.current=true;setWorkflow(current=>({...current,busy:true,error:'',success:''}));
   try{
+   requireDraftPricingComplete(source.document);
    await requireBlankAccounting(source.document,client);
    const db=await client(),response=await db.rpc('submit_standalone_estimate_review',{p_request_id:standaloneRequest.current.id,p_estimate_id:source.estimate_id,p_expected_revision:source.revision,p_reason:reason});
    if(response.error)throw response.error;
