@@ -1,7 +1,7 @@
 import EstimateDrawingCoverage from './EstimateDrawingCoverage.jsx';
 import './drawingCoverage.css';
 import React,{useEffect,useRef,useState} from 'react';
-import {buildEstimatePackage,inspectDrawing,MAX_BASIS_BYTES,MAX_BASIS_FILES} from './estimatePackage.mjs';
+import {buildEstimatePackage,includeEstimateReports,inspectDrawing,MAX_BASIS_BYTES,MAX_BASIS_FILES} from './estimatePackage.mjs';
 import {exportDraftProposalPdf,exportApprovedProposalPdf,exportInternalEstimateAuditPdf} from './proposalPdf.mjs';
 
 const BUCKET='estimate-packages-private';
@@ -23,6 +23,7 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
  const [drawings,setDrawings]=useState([]),[jobs,setJobs]=useState(null),[job,setJob]=useState(defaultJob||''),[docs,setDocs]=useState([]),[doc,setDoc]=useState('');
  const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[history,setHistory]=useState([]);
  const estimateId=estimate.estimate_id,saveRevision=estimate.revision,version=estimate.estimates?.version_number||1;
+ const drawingsOnly=!includeEstimateReports(estimate.document,!!approved);
  const confirm=(row,i,field,value)=>setDrawings(ds=>ds.map((d,n)=>n!==row?d:{...d,sheets:d.sheets.map((s,j)=>j===i?{...s,[field]:value}:s)}));
  async function refresh(db){setHistory(take(await db.from('estimate_packages').select('id,estimate_version,save_revision,package_date,completed_at,files').eq('estimate_id',estimateId).order('completed_at',{ascending:false}).limit(30)));}
  useEffect(()=>{
@@ -69,10 +70,10 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   });
  }
  async function create(){
-  await operation('Building stamped drawings and PDFs…',async()=>{
+  await operation(drawingsOnly?'Preparing drawings for takeoff…':'Building stamped drawings and PDFs…',async()=>{
    assertCurrent();
    const source=approved||estimate.document;
-   const [proposal,breakdown]=await Promise.all([approved?exportApprovedProposalPdf(approved):exportDraftProposalPdf(source),exportInternalEstimateAuditPdf(source,{approved:!!approved,costs:true,notes:true})]);
+   const [proposal,breakdown]=drawingsOnly?[]:await Promise.all([approved?exportApprovedProposalPdf(approved):exportDraftProposalPdf(source),exportInternalEstimateAuditPdf(source,{approved:!!approved,costs:true,notes:true})]);
    const date=dateStamp(),id=crypto.randomUUID();
    const result=await buildEstimatePackage({drawings,date,estimateId,version,saveRevision,proposal,breakdown});
    if(result.internal.size>41943040||result.customer.size>41943040)throw Error('The generated package exceeds the 40 MiB storage limit.');
@@ -83,14 +84,14 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    for(const kind of ['internal','customer'])take(await bucket.upload(path+kind+'.zip',result[kind],{contentType:'application/zip',upsert:false}));
    assertCurrent();
    take(await db.rpc('finalize_estimate_package',{p_id:id}));
-   setDrawings([]);setStatus('Package saved. Choose which ZIP to download below.');
+   setDrawings([]);setStatus(drawingsOnly?'Drawings saved. Open drawing coverage below to start counting.':'Package saved. Choose which ZIP to download below.');
    try{await refresh(db);}catch{setStatus('Package saved. Reopen this dialog to refresh package history.');}
   });
  }
  async function download(entry,kind){
   await operation('Preparing ZIP download…',async()=>{
    const db=await client(),file=take(await db.storage.from(BUCKET).download(estimateId+'/'+entry.id+'/'+kind+'.zip'));
-   downloadBlob(file,'Estimate-v'+entry.estimate_version+'-save-'+entry.save_revision+'-'+entry.package_date+'-'+kind+'.zip');
+   downloadBlob(file,'Estimate-v'+entry.estimate_version+'-save-'+entry.save_revision+'-'+entry.package_date+'-'+(entry.files[0]?.drawingsOnly&&kind==='customer'?'stamped-drawings':kind)+'.zip');
    setStatus('');
   });
  }
@@ -120,14 +121,15 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
      <label>Sheet title <input maxLength={120} value={s.title} onChange={e=>confirm(k,i,'title',e.target.value)}/></label>
     </div>)}
    </details>)}
-   <button type="button" className="primary-button" onClick={create} disabled={!drawings.length}>Create and save package</button>
+   {drawingsOnly&&<p>Save drawings to start takeoff. Proposal and audit PDFs are added only to packages created after work is included.</p>}
+   <button type="button" className="primary-button" onClick={create} disabled={!drawings.length}>{drawingsOnly?'Save drawings for takeoff':'Create and save package'}</button>
   </fieldset>}
   {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
   <h3>Saved packages</h3>
-  <p>The customer ZIP contains only the proposal and stamped drawings. Check drawings for any internal markups before sharing.</p>
+  <p>Customer estimate packages contain only the proposal and stamped drawings. Drawings-only packages have no proposal or audit. Check drawings for internal markups before sharing.</p>
   {history.length?history.map(entry=><div key={entry.id}>
-   <p>{new Date(entry.completed_at).toLocaleString()} · Version {entry.estimate_version} · Saved state {entry.save_revision} · {entry.files.length} drawing {entry.files.length===1?'file':'files'}</p>
-   <button type="button" disabled={busy} onClick={()=>download(entry,'customer')}>Download customer ZIP</button>
+   <p>{entry.files[0]?.drawingsOnly?'Drawings only · ':''}{new Date(entry.completed_at).toLocaleString()} · Version {entry.estimate_version} · Saved state {entry.save_revision} · {entry.files.length} drawing {entry.files.length===1?'file':'files'}</p>
+   <button type="button" disabled={busy} onClick={()=>download(entry,'customer')}>{entry.files[0]?.drawingsOnly?'Download stamped drawings ZIP':'Download customer ZIP'}</button>
    <button type="button" disabled={busy} onClick={()=>download(entry,'internal')}>Download internal ZIP</button>
    <button type="button" disabled={busy} onClick={()=>setCoverage(entry)}>Open drawing coverage</button>
   </div>):<p>No saved packages for this estimate version.</p>}
