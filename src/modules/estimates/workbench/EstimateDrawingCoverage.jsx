@@ -29,7 +29,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,onBack,onClose,onApplyCount,onCreateWorkItem,onDirty,onSaved}){
+export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,onBack,onClose,onApplyCount,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const [item,setItem]=useState(work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState('pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
@@ -151,7 +151,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  async function createWork(e){
   e.preventDefault();if(!mutable||!onCreateWorkItem||!newName.trim())return;
   await op(async()=>{
-   const id=await onCreateWorkItem(newName);
+   const id=await onCreateWorkItem(newName,estimateDirty===true);
    setItem(id);clearSelection();setMode('count');setNewOpen(false);setNewName('');
    setStatus('Work item draft created. Add pricing in the estimate when ready.');
    pane.current?.focus({preventScroll:true});
@@ -227,7 +227,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   <div className="coverage-toolbar coverage-actions" role="group" aria-label="Package actions">
    <h2 id="estimate-package-title">Drawing coverage</h2>
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
-   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total);})}>Apply {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>
+   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>
    <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
    <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
@@ -238,7 +238,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
    {onCreateWorkItem&&<button type="button" disabled={!mutable} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
    <p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>
   </div>
-  {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>Create and count</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
+  {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>{estimateDirty?'Save estimate & create and count':'Create and count'}</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing navigation">
    <strong>Drawing</strong>
    <label>File <select aria-label="Drawing file" value={file} onChange={e=>{setFile(Number(e.target.value));setPage(1);clearSelection();}}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>

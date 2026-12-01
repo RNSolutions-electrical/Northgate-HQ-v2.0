@@ -17,7 +17,7 @@ function downloadBlob(blob,name){
  const url=URL.createObjectURL(blob),link=document.createElement('a');
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyCount,onCreateWorkItem,onCoverageSaved}){
+export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyCount,onCreateWorkItem,onCoverageSaved,estimateDirty}){
  const dialog=useRef(null);
  const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false);
  const [drawings,setDrawings]=useState([]),[jobs,setJobs]=useState(null),[job,setJob]=useState(defaultJob||''),[docs,setDocs]=useState([]),[doc,setDoc]=useState('');
@@ -99,7 +99,7 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
  }
  return <dialog ref={dialog} className={coverage?'estimate-coverage-dialog':undefined} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  {coverage?<EstimateDrawingCoverage key={coverage.id} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onClose={close} onDirty={setCoverageDirty} onApplyCount={onApplyCount} onCreateWorkItem={onCreateWorkItem} onSaved={onCoverageSaved}/>:<>
+  {coverage?<EstimateDrawingCoverage key={coverage.id} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onClose={close} onDirty={setCoverageDirty} onApplyCount={onApplyCount} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved}/>:<>
   <h2 id="estimate-package-title">Estimate packages</h2>
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>

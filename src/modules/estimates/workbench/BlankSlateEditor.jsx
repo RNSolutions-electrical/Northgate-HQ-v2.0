@@ -10,7 +10,7 @@ import CatalogueLineCreate from './CatalogueLineCreate.jsx';
 import {linkCataloguePreservingEstimate} from './catalogueLineCreate.mjs';
 import {beginWorkEdit,includeWorkEdit,removeWorkItem,saveWorkDraft} from './blankWorkEditing.mjs';
 import {withDraftIdentity} from './draftIdentity.mjs';
-import React,{useEffect,useMemo,useRef,useState} from 'react';
+import React,{useEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
 import {catalogue,id,money} from './model.mjs';
 import {blankWorkItem,selectCatalogueResource,blankItemPricing,blankSumPricing,blankEstimateSummary,readBlankInventory,importPrototype,requireBlankAccounting,hasResourceAdjustments,BLANK_SLATE_BLOCKER} from './blankSlate.mjs';
 import {MaterialPicker} from './MaterialPicker.jsx';
@@ -28,7 +28,7 @@ import logoUrl from './northgate-group-logo.jpg';
 import EstimateSummary from './EstimateSummary.jsx';
 const flaggedWork=item=>item.internalReview===true||(item.lines||[]).some(line=>line.internalReview===true);
 function Discount({label,value,onChange}){return <div className="blank-discount"><label>{label}<select aria-label={label+' type'} value={value?.type||'percent'} onChange={e=>onChange({type:e.target.value,value:value?.value??0})}><option value="percent">Percent</option><option value="amount">Amount</option></select></label><label>Discount value<input aria-label={label+' value'} type="number" min="0" step="any" max={value?.type==='amount'?undefined:100} value={value?.value??0} onChange={e=>onChange({type:value?.type||'percent',value:e.target.value})}/></label></div>;}
-export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},onExit,accountingClient,handoffClient,onHandoff,onOpenHandoff,existingHandoff,approvedSnapshot,checklistConfig,onReloadChecklist,readOnly=false,canEditCatalog=false,onCatalogueMaterial,recipeClient,recipeDivision,onLoadPricingMaterials,drawingCounts}){
+export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},onExit,accountingClient,handoffClient,onHandoff,onOpenHandoff,existingHandoff,approvedSnapshot,checklistConfig,onReloadChecklist,readOnly=false,canEditCatalog=false,onCatalogueMaterial,recipeClient,recipeDivision,onLoadPricingMaterials,drawingCounts,drawingEditorRef,estimateRevision}){
  const [data,setData]=useState(()=>structuredClone(initialDocument)),[tab,setTab]=useState('Estimate'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState(null),[stock,setStock]=useState(null),[stockError,setStockError]=useState(''),[accounting,setAccounting]=useState(false),[handoff,setHandoff]=useState(false),[editing,setEditingState]=useState(null),[workTab,setWorkTab]=useState('Materials');
  const [reviewOnly,setReviewOnly]=useState(false);
  const [pricingReview,setPricingReview]=useState(false),[pricingMaterials,setPricingMaterials]=useState([]);
@@ -43,6 +43,7 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
  function flushWork(){if(locked)return;const next=workBuffer.current.resolve();if(next)setEditing(next);}
  function stageLine(lid,key,value){stageWork(`line:${lid}:${key}`,i=>{const l=i.lines.find(l=>l.id===lid);if(!l)return;l[key]=value;if(key==='price'){l.priceOverride=true;l.overrideSource='estimate_only';}if(key==='hours')l.laborOverride=true;});}
 
+ const editorRevision=useRef(estimateRevision);
  const baseline=useRef(null),saving=useRef(false),fileInput=useRef(),workDialog=useRef();
  useEffect(()=>{if(editing&&workDialog.current&&!workDialog.current.open)workDialog.current.showModal();},[!!editing]);
  if(baseline.current===null)baseline.current=JSON.stringify(initialDocument);
@@ -57,7 +58,34 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
  function changeLine(eid,iid,lid,fn){changeItem(eid,iid,i=>fn(i.lines.find(l=>l.id===lid)));}
  const {total,pricingError}=useMemo(()=>{try{return {total:blankEstimateSummary(items,data),pricingError:''};}catch(e){return {pricingError:e.message};}},[items,data]);
  const itemPrices=useMemo(()=>new Map(items.map(item=>{try{return [item.id,money(blankItemPricing(item,data).price)];}catch{return [item.id,'Check pricing'];}})),[items,data]);
- async function save(){if(locked||saving.current)return false;saving.current=true;setBusy(true);setError('');try{blankSumPricing(items,data);if(hasResourceAdjustments(data)||items.some(i=>(i.blankQuotes||[]).some(q=>q.mode!=='reference')))await requireBlankAccounting(data,accountingClient||handoffClient);const draft=withDraftIdentity(data),result=await onSave(draft,[]),next=result?.document||draft;baseline.current=JSON.stringify(next);setData(next);onDirty(false);return true;}catch(e){setError(e.message||'Save failed. Your input is retained.');return false;}finally{saving.current=false;setBusy(false);}}
+ async function saveThroughEditor(...args){
+  const result=await onSave(...args);
+  if(result?.revision!=null)editorRevision.current=result.revision;
+  return result;
+ }
+ async function persistDraft(transform){
+  if(locked||saving.current)throw Error('The estimate is locked or another save is in progress.');
+  saving.current=true;setBusy(true);setError('');
+  try{
+   const draft=withDraftIdentity(transform?transform(data):data),draftItems=draft.entries.flatMap(e=>e.items);
+   blankSumPricing(draftItems,draft);
+   if(hasResourceAdjustments(draft)||draftItems.some(i=>(i.blankQuotes||[]).some(q=>q.mode!=='reference')))await requireBlankAccounting(draft,accountingClient||handoffClient);
+   const result=await saveThroughEditor(draft,[]),next=result?.document||draft;
+   baseline.current=JSON.stringify(next);setData(next);onDirty(false);
+  }finally{saving.current=false;setBusy(false);}
+ }
+ async function save(){
+  if(locked||saving.current)return false;
+  try{await persistDraft();return true;}catch(e){setError(e.message||'Save failed. Your input is retained.');return false;}
+ }
+ useImperativeHandle(drawingEditorRef,()=>({
+  async saveChange(transform,allowDirtySave,expectedRevision){
+   if(editorRevision.current!==expectedRevision)throw Error('The saved estimate changed since this editor opened. Keep any unsaved work, then reopen the estimate before trying again.');
+   if(editing)throw Error('Finish or keep the open work item in the estimate before making this drawing change. Your edits are still there.');
+   if(serialized!==baseline.current&&!allowDirtySave)throw Error('The estimate has unsaved changes. Use the Save estimate action to keep them and continue.');
+   await persistDraft(transform);
+  }
+ }));
  function openExport(options){if(options?.totalOnly)return exportProposal({totalOnly:true});setExportDialog(true);}
  async function exportProposal({totalOnly=false,internal=false,audit=false,rfqFormat,depth,sections,entryKeys,costs,notes}={}){
   setExportDialog(false);setBusy(true);setError('');
@@ -87,7 +115,7 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
  function cancelWork(){if(locked||saving.current)return;if(window.confirm('Discard changes to this work item? The included estimate stays unchanged.')){setEditing(null);setError('');}}
  function retainWorkDraft(){setData(saveWorkDraft(data,workBuffer.current.resolve()));setEditing(null);setError('');}
  function includeWork(){try{setData(includeWorkEdit(data,workBuffer.current.resolve()));setEditing(null);setError('');}catch(e){setError(e.message);}}
- async function persistWork(){if(locked||saving.current||!editing)return;saving.current=true;setBusy(true);setError('');try{const next=await saveWorkToEstimate(data,workBuffer.current.resolve(),onSave,accountingClient||handoffClient);baseline.current=JSON.stringify(next);setData(next);setEditing(null);onDirty(false);}catch(e){setError(e.message||'Save failed. Your work item is still open and the included estimate is unchanged.');}finally{saving.current=false;setBusy(false);}}
+ async function persistWork(){if(locked||saving.current||!editing)return;saving.current=true;setBusy(true);setError('');try{const next=await saveWorkToEstimate(data,workBuffer.current.resolve(),saveThroughEditor,accountingClient||handoffClient);baseline.current=JSON.stringify(next);setData(next);setEditing(null);onDirty(false);}catch(e){setError(e.message||'Save failed. Your work item is still open and the included estimate is unchanged.');}finally{saving.current=false;setBusy(false);}}
  function exitEditor(){if(saving.current)return;if(editing&&!window.confirm('Leave without including this work item? Its changes will be discarded.'))return;onExit();}
  function addQuote(entry,item){changeItem(entry.id,item.id,i=>{i.blankQuotes=[...(i.blankQuotes||[]),{id:id(),name:'',cost:'',markup:i.materialMarkupOverride??data.materialMarkup??0,mode:'reference'}];});}
  function addResource(entry,item,kind){changeItem(entry.id,item.id,i=>i.lines.push({id:id(),name:kind==='labor'?'Additional labor':'',qty:1,unit:kind==='labor'?'HR':'EA',price:kind==='labor'?0:'',hours:'',stage:'Rough-in',fixed:false,notes:'',priceSource:'manual',blankResourceKind:kind}));}
