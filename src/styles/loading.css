@@ -1,0 +1,9 @@
+.ng-load-center { min-height: 65vh; display: grid; place-items: center; padding: 1.5rem; }
+.ng-load-status { width: min(100%, 21rem); margin: 1rem 0; color: inherit; font: 600 .95rem/1.5 system-ui, sans-serif; }
+.ng-load-track { display: block; margin-block-start: .55rem; height: .35rem; overflow: hidden; border-radius: 1rem; background: #8884; }
+.ng-load-track::before {
+  content: ''; display: block; width: 38%; height: 100%; border-radius: inherit;
+  background: #d12f33; animation: ng-load-travel 1.15s ease-in-out infinite alternate;
+}
+@keyframes ng-load-travel { from { transform: translateX(0); } to { transform: translateX(163%); } }
+@media (prefers-reduced-motion: reduce) { .ng-load-track::before { animation: none; } }

@@ -17,6 +17,7 @@ export function StatePanel({
     && !actions && !children && !['danger', 'warn', 'warning'].includes(tone);
   if (isDevelopmentOnly && !diagnostics) return null;
 
+  const loading = tone === 'neutral' && typeof title === 'string' && /^loading\b/i.test(title);
   return (
     <section
       className={`state-panel state-panel--${tone}${compact ? ' state-panel--compact' : ''}${isIncomplete ? ' ng-incomplete-component' : ''}${isDevelopmentOnly ? ' ng-development-component' : ''}`}
@@ -24,7 +25,12 @@ export function StatePanel({
     >
       <div className="state-panel__copy">
         {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
-        <h3>{title}</h3>
+        {loading ? (
+          <div role="status">
+            <h3>{title}</h3>
+            <span className="ng-load-track" aria-hidden="true" />
+          </div>
+        ) : <h3>{title}</h3>}
         {description ? <p>{description}</p> : null}
         {children}
       </div>

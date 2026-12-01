@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import { WorkspaceLoading } from '../components/ui/WorkspaceLoading.jsx';
 import { Navigate } from 'react-router-dom';
 import { usePermissions } from '../hooks/usePermissions.js';
 import { findModule, isModulePermitted } from './registry.js';
@@ -46,7 +48,9 @@ export function ModuleScreen({ moduleKey }) {
   if (Screen) {
     return (
       <UiElement as="section" className="ng-page-scope" type="PAGE" name={module.label}>
-        <Screen permissions={permissions} module={module} />
+        <Suspense fallback={<WorkspaceLoading label={`Opening ${module.label}…`} />}>
+          <Screen permissions={permissions} module={module} />
+        </Suspense>
       </UiElement>
     );
   }

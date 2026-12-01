@@ -1,3 +1,4 @@
+import { WorkspaceLoading } from "../components/ui/WorkspaceLoading.jsx";
 import {useEffect,useState} from 'react';
 import {Link,useLocation} from 'react-router-dom';
 import {useToolAvailability} from '../hooks/useToolAvailability.jsx';
@@ -18,7 +19,7 @@ export function ToolAvailabilityGate({permissions,children}) {
  const key=toolForPath(location.pathname,MODULES);
  const previewKey=useDeveloperToolPreview(permissions,location);
  if(!key || ALWAYS_AVAILABLE.has(key))return children;
- if(availability?.loading)return <StatePanel title="Checking tool availability" compact/>;
+ if(availability?.loading)return <WorkspaceLoading label="Checking tool availability…" />;
  if(availability?.error || !availability)return <section><StatePanel tone="danger" title="Could not verify tool availability" description="This tool is not opened until its status can be confirmed. No data has been changed."/><button className="secondary-button" onClick={()=>availability?.reload()}>Try again</button></section>;
  if(toolIsEnabled(key,availability.rows))return children;
  if(previewKey===key)return <><StatePanel tone="warn" title="Developer preview: tool disabled" description="Hidden from standard navigation and unavailable to ordinary users. Existing permissions still apply. Changes made here are real." compact/>{children}</>;

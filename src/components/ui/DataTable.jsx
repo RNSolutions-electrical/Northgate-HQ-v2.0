@@ -1,3 +1,4 @@
+import { WorkspaceLoading } from './WorkspaceLoading.jsx';
 import { StatePanel } from './StatePanel.jsx';
 
 /**
@@ -104,7 +105,7 @@ export function DataTable({
   }
 
   if (isLoading) {
-    return <StatePanel tone="neutral" eyebrow="Loading" title="Loading…" compact />;
+    return <WorkspaceLoading />;
   }
 
   if (!rows || rows.length === 0) {
