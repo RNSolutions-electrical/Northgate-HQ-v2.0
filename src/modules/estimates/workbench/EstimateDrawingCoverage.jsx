@@ -1,6 +1,7 @@
+import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS} from './linearTakeoff.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
-const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter']];
+const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter'],['linear','Linear Takeoff']];
 const read = r=>{if(r.error)throw Error(r.error.message);return r.data;};
 const startView={x:0,y:0,scale:1};
 const unchanged={markerShape:'',markerSize:'',color:'',item:''};
@@ -25,6 +26,11 @@ function overlay(mark,dims,number,selected,screenScale=1){
    {number&&<text className="coverage-count-label" x={r+3/Math.max(.01,narrow*screenScale/1000)} y={-r*.65} fontSize={font} strokeWidth={font*.3}>{number}</text>}
   </g>;
  }
+ if(mark.kind==='linear'){const appearance=runStyle(mark);return <g key={mark.id}>
+  <polyline points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke="#fff" strokeWidth={appearance.width+2.2} strokeDasharray={appearance.dash} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>
+  <polyline points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeWidth={appearance.width} strokeDasharray={appearance.dash} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>
+  {dims&&mark.points.map(([x,y],i)=>i===0||i===mark.points.length-1?<ellipse key={i} cx={x*1000} cy={y*1000} rx={3300/Math.max(1,dims.width*screenScale)} ry={3300/Math.max(1,dims.height*screenScale)} fill={c} stroke="#fff" strokeWidth="1" vectorEffect="non-scaling-stroke"/>:null)}
+ </g>;}
  if(mark.kind==='rectangle')return <rect key={mark.id} x={Math.min(ax,bx)} y={Math.min(ay,by)} width={Math.abs(ax-bx)} height={Math.abs(ay-by)} stroke={c} strokeWidth="2" fill={c} fillOpacity=".10" vectorEffect="non-scaling-stroke"/>;
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
@@ -39,6 +45,36 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  const [view,setView]=useState(startView),viewRef=useRef(startView), archive=useRef(null),pane=useRef(null),stage=useRef(null),canvas=useRef(null);
  const pointers=useRef(new Map()),gesture=useRef(null), initial=useRef(null);
  const marks=history.marks,dirty=savedMarks!==null&&marks!==savedMarks;
+ const [lineMode,setLineMode]=useState('points'),[path,setPath]=useState([]),[known,setKnown]=useState(''),[manual,setManual]=useState(''),[lengthUnit,setLengthUnit]=useState('ft'),[linePattern,setLinePattern]=useState('solid'),[lineWeight,setLineWeight]=useState('medium');
+ const [calibrating,setCalibrating]=useState(false),[scales,setScales]=useState({});
+ const sheetKey=file+':'+page;
+ const sheetCalibration=scales[sheetKey]||null;
+ const sheetScale=sheetCalibration?.cleared?null:sheetCalibration||[...marks].reverse().find(m=>m.kind==='linear'&&m.file===file&&m.page===page&&m.measurement?.method==='calibrated')?.measurement;
+ const itemRoutes=marks.filter(m=>m.kind==='linear'&&m.item===item);
+ let previewLength;try{if(!calibrating&&path.length>=2)previewLength=routeMeasurement({points:path,dims,scale:sheetScale,manual,unit:lengthUnit});}catch{/* No valid length yet. */}
+ const sheetRoutes=itemRoutes.filter(m=>m.file===file&&m.page===page);
+ const shownUnit=sheetScale?.unit||lengthUnit;
+ const showLength=(n,u)=>new Intl.NumberFormat(undefined,{maximumFractionDigits:3}).format(n)+' '+u;
+ useEffect(()=>{setPath([]);setCalibrating(false);setManual('');},[file,page,item,mode,lineMode]);
+ function addLinearPoint(point){
+  if(calibrating&&path.length===1){
+   try{const scale=calibrateDistance([path[0],point],dims,known,lengthUnit);setScales(v=>({...v,[sheetKey]:scale}));setStatus('Sheet scale set. Start tracing your route.');setPath([]);setCalibrating(false);}
+   catch(e){setError(e.message);}
+   return;
+  }
+  if(path.length>=240){setError('Finish this route before adding more points (240 maximum).');return;}
+  setError('');setPath(previous=>[...previous,point]);
+ }
+ function finishRoute(){
+  setError('');
+  try{
+   if(!mutable||!item||calibrating)return;
+   if(marks.length>=1500)throw Error('This package has reached 1,500 marks.');
+   const measurement=routeMeasurement({points:path,dims,scale:sheetScale,manual,unit:lengthUnit});
+   change([...marks,{id:crypto.randomUUID(),item,file,page,kind:'linear',points:path,color,linePattern,lineWeight,measurement}]);
+   setPath([]);setManual('');setStatus('Added '+showLength(measurement.distance,measurement.unit)+'. Save drawing marks to keep the route.');
+  }catch(e){setError(e.message);}
+ }
  const sequence=useMemo(()=>counterSequence(marks),[marks]);
  const active=work.find(w=>w.id===item),mutable=!readOnly&&!busy&&revision!==null;
  const counts=countsFor(marks,item,file,page);
@@ -181,9 +217,12 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    return;
   }
   const hit=stage.current.getBoundingClientRect(),pt=normalizedPoint(...xy,hit),travel=distance(xy,initial.current);
-  if(g.kind==='pan'||(g.kind==='select'&&(g.far||travel>6))||g.pinched||(g.kind==='count'&&(g.far||travel>6))){
-   if((g.kind==='count'||g.kind==='select')&&!g.far&&!g.pinched)move(xy[0]-initial.current[0],xy[1]-initial.current[1]);else move(xy[0]-old[0],xy[1]-old[1]);
+  if(g.kind==='pan'||((g.kind==='select'||g.kind==='linear'&&(lineMode==='points'||calibrating))&&(g.far||travel>6))||g.pinched||(g.kind==='count'&&(g.far||travel>6))){
+   if((g.kind==='count'||g.kind==='select'||g.kind==='linear')&&!g.far&&!g.pinched)move(xy[0]-initial.current[0],xy[1]-initial.current[1]);else move(xy[0]-old[0],xy[1]-old[1]);
    g.far=true;
+  }else if(g.kind==='linear'&&lineMode==='freehand'&&!calibrating){
+   if(g.trace.length<238&&distance(xy,g.last)>=3){g.trace.push(pt);g.last=xy;}
+   setWorking({id:'pending',kind:'linear',points:[g.point,...g.trace,pt],color,linePattern,lineWeight});
   }else if(g.kind==='rectangle'||g.kind==='highlight'){
    if(g.kind==='highlight'&&g.trace.length<238&&distance(xy,g.last)>=3){g.trace.push(pt);g.last=xy;}
    setWorking({id:'pending',kind:g.kind,points:g.kind==='highlight'?[g.point,...g.trace,pt]:[g.point,pt],color});
@@ -201,6 +240,11 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    return;
   }
   if(!mutable||!item)return;
+  if(g.kind==='linear'){
+   if(calibrating||lineMode==='points'){if(!g.far&&travel<=6)addLinearPoint(g.point);}
+   else if(travel>6||g.trace.length)setPath([g.point,...g.trace,normalizedPoint(...xy,stage.current.getBoundingClientRect())]);
+   return;
+  }
   const kind=pointerIntent(g.kind,g.far?7:travel,1,g.button);
   if(kind==='pan'||(kind!=='marker'&&travel<6))return;
   const endpoint=normalizedPoint(...xy,stage.current.getBoundingClientRect());
@@ -267,13 +311,17 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   </div>
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
    <strong>Tools</strong>
-   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={!['pan','select'].includes(id)&&(!mutable||!item)} onClick={()=>{if(id!==mode)clearSelection();setMode(id);}}>{name}</button>)}
+   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={id==='linear'?!item:!['pan','select'].includes(id)&&(!mutable||!item)} onClick={()=>{if(id!==mode)clearSelection();setMode(id);}}>{name}</button>)}
    <button type="button" disabled={!mutable||!history.past.length} onClick={()=>historyStep('undo')}>Undo</button>
    <button type="button" disabled={!mutable||!history.future.length} onClick={()=>historyStep('redo')}>Redo</button>
    <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):i+1+'. '+m.kind}</option>)}</select></label>
   </div>
-  {['count','rectangle','highlight'].includes(mode)&&<div className="coverage-toolbar" role="group" aria-label="New mark appearance">
+  {['count','rectangle','highlight','linear'].includes(mode)&&<div className="coverage-toolbar" role="group" aria-label="New mark appearance">
    <label>Color <select value={color} onChange={e=>setColor(e.target.value)}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+   {mode==='linear'&&<>
+    <label>Line type <select value={linePattern} onChange={e=>setLinePattern(e.target.value)}>{LINE_PATTERNS.map(pattern=><option key={pattern} value={pattern}>{pattern[0].toUpperCase()+pattern.slice(1)}</option>)}</select></label>
+    <label>Thickness <select value={lineWeight} onChange={e=>setLineWeight(e.target.value)}>{Object.keys(LINE_WEIGHTS).map(weight=><option key={weight} value={weight}>{weight[0].toUpperCase()+weight.slice(1)}</option>)}</select></label>
+   </>}
    {mode==='count'&&<>
     <label>Counter shape <select value={style.markerShape} onChange={e=>setStyle({...style,markerShape:e.target.value})}>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
     <label>Counter size <select value={style.markerSize} onChange={e=>setStyle({...style,markerSize:e.target.value})}>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
@@ -298,13 +346,29 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
     <button type="button" disabled={!mutable||!selected.length} onClick={()=>{if(selected.length===1||window.confirm('Remove '+selected.length+' selected counters?'))removeSelection();}}>Remove selected</button>
    </div>
   </>}
+  {mode==='linear'&&<><div className="coverage-toolbar coverage-group" role="group" aria-label="Linear takeoff controls">
+   <strong>Linear Takeoff</strong>
+   <label>Trace <select value={lineMode} onChange={e=>setLineMode(e.target.value)}><option value="points">Point to point</option><option value="freehand">Freehand</option></select></label>
+   <label>Units <select value={lengthUnit} onChange={e=>setLengthUnit(e.target.value)} disabled={calibrating}><option value="ft">Feet</option><option value="m">Meters</option></select></label>
+   <label>Known length <input inputMode="decimal" size="5" value={known} onChange={e=>setKnown(e.target.value)} /></label>
+   <button type="button" disabled={!mutable||!dims||!(Number(known)>0)||calibrating} onClick={()=>{setError('');setPath([]);setCalibrating(true);}}>Set sheet scale</button>
+   {sheetScale&&<button type="button" disabled={!mutable||calibrating} onClick={()=>setScales(v=>({...v,[sheetKey]:{cleared:true}}))}>Clear scale for now</button>}
+   <label>Manual run length <input inputMode="decimal" size="5" value={manual} onChange={e=>setManual(e.target.value)} disabled={calibrating}/></label>
+   <button type="button" disabled={!mutable||path.length<2||calibrating} onClick={finishRoute}>Finish run</button>
+   {previewLength&&<strong>Trace: {showLength(previewLength.distance,previewLength.unit)}</strong>}
+   <button type="button" disabled={!path.length&&!calibrating} onClick={()=>{setPath([]);setCalibrating(false);setManual('');}}>Cancel trace</button>
+   <span>{calibrating?path.length?'Click the second known point.':'Click the first known point.':sheetScale?'Sheet scale set.':'No scale. Calibrate or enter the run length.'}</span>
+  </div><div className="coverage-toolbar coverage-group" role="group" aria-label="Linear takeoff totals">
+   <strong>This sheet: {showLength(routeTotal(sheetRoutes,shownUnit),shownUnit)} · Work item total: {showLength(routeTotal(itemRoutes,shownUnit),shownUnit)}</strong>
+   {sheetRoutes.length>0&&<details><summary>{sheetRoutes.length} {sheetRoutes.length===1?'run':'runs'} on this sheet</summary>{sheetRoutes.map((m,i)=><div key={m.id}>{i+1}. {showLength(m.measurement.distance,m.measurement.unit)} ({m.measurement.method}) <button type="button" disabled={!mutable} onClick={()=>change(marks.filter(row=>row.id!==m.id))}>Remove run {i+1}</button></div>)}</details>}
+  </div></>}
   {error&&<p className="coverage-hint" role="alert">{error}</p>}{!error&&status&&<p className="coverage-hint" role="status">{status}</p>}
   <p className="coverage-hint">WASD or arrows pan; scroll zooms. In Select, Shift-click to add or remove counters.</p>
   <div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
    onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
    <div ref={stage} className="coverage-sheet" style={{width:dims?.width??1,height:dims?.height??1,transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')',visibility:dims?'visible':'hidden'}}>
     <canvas ref={canvas} aria-label={'Drawing page '+page}/>
-    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),mode==='select'&&selectedSet.has(m.id),view.scale))}{working&&overlay(working,dims)}</svg>
+    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),mode==='select'&&selectedSet.has(m.id),view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
    </div>
   </div>
  </section>;

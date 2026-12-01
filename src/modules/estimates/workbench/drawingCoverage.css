@@ -24,3 +24,5 @@
 .estimate-coverage-dialog .coverage-group{border-top:1px solid #b7c2d0;padding-top:.28rem}
 .estimate-coverage-dialog .coverage-group>strong{margin-right:.25rem}
 .coverage-sheet svg{overflow:visible}
+.coverage-viewport[data-mode=linear]{cursor:crosshair}
+.coverage-toolbar[aria-label="Linear takeoff controls"] input{width:5ch}
