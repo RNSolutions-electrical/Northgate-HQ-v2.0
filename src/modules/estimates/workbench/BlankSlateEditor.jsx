@@ -41,7 +41,7 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
  const catalogueSaved=useRef(new Map());
  const workBuffer=useRef(null);if(!workBuffer.current)workBuffer.current=createWorkEditBuffer();
  function setEditing(next){workBuffer.current.reset(next);setEditingState(next);}
- function openWork(next){setWorkSaved('');workBuffer.current.begin(next);setEditingState(next);setWorkTab('Materials');setError('');}
+ function openWork(next){setWorkSaved('');setEditing(next);setWorkTab('Materials');setError('');}
  function stageWork(key,apply){if(!locked)workBuffer.current.stage(key,apply);}
  function flushWork(){if(locked)return;const next=workBuffer.current.resolve();if(next)setEditing(next);}
  function stageLine(lid,key,value){stageWork(`line:${lid}:${key}`,i=>{const l=i.lines.find(l=>l.id===lid);if(!l)return;l[key]=value;delete l[key+'NotApplicable'];if(key==='price'){l.priceOverride=true;l.overrideSource='estimate_only';}if(key==='hours')l.laborOverride=true;});}
