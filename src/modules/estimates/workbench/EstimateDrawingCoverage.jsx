@@ -1,4 +1,5 @@
-import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals} from './linearTakeoff.mjs';
+import {isLinearWorkItem} from './drawingCoverage.mjs';
+import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem} from './linearTakeoff.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
 const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter'],['linear','Linear Takeoff']];
@@ -35,7 +36,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyCount,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
+export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyCount,onApplyLength,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const [item,setItem]=useState(work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState('pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
@@ -48,6 +49,8 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  const [lineMode,setLineMode]=useState('points'),[path,setPath]=useState([]),[known,setKnown]=useState(''),[manual,setManual]=useState(''),[lengthUnit,setLengthUnit]=useState('ft'),[linePattern,setLinePattern]=useState('solid'),[lineWeight,setLineWeight]=useState('medium');
  const [calibrating,setCalibrating]=useState(false),[scales,setScales]=useState({}),[showTotals,setShowTotals]=useState(false);
  const summary=useMemo(()=>takeoffTotals(marks,work,file,page,lengthUnit),[marks,work,file,page,lengthUnit]);
+ const measuredLengths=useMemo(()=>linearQuantityByWorkItem(marks),[marks]);
+ const measuredLength=measuredLengths[item]||0;
  const sheetKey=file+':'+page;
  const sheetCalibration=scales[sheetKey]||null;
  const sheetScale=sheetCalibration?.cleared?null:sheetCalibration||[...marks].reverse().find(m=>m.kind==='linear'&&m.file===file&&m.page===page&&m.measurement?.method==='calibrated')?.measurement;
@@ -290,7 +293,13 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   <div className="coverage-toolbar coverage-actions" role="group" aria-label="Package actions">
    <h2 id="estimate-package-title">Drawing coverage</h2>
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
-   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);if(active.drawingDraft){setStatus('Draft quantity updated to '+counts.total+'.');pane.current?.focus({preventScroll:true});}})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>
+   {isLinearWorkItem(active)?<button type="button" disabled={!mutable||!onApplyLength||!measuredLength||Number(active.qty)===measuredLength} onClick={()=>op(async()=>{
+    if(dirty)await save();
+    await onApplyLength(item,measuredLength,estimateDirty===true);
+    setStatus('Carried quantity updated to '+measuredLength+' LF.');
+    pane.current?.focus({preventScroll:true});
+   })}>{estimateDirty?'Save estimate & apply linear takeoff':'Apply Linear Takeoff'}</button>:
+   <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);if(active.drawingDraft){setStatus('Draft quantity updated to '+counts.total+'.');pane.current?.focus({preventScroll:true});}})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>}
    <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
    <button type="button" title="Internal PDF for the selected drawing. Save drawing marks before downloading." disabled={busy||dirty||!doc||revision===null} onClick={()=>op(exportTakeoff)}>Download takeoff PDF</button>
    <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
@@ -301,7 +310,8 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    <strong>Estimate</strong>
    <label>Work item <select value={item} onChange={e=>{setItem(e.target.value);clearSelection();}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
    {onCreateWorkItem&&<button type="button" disabled={!mutable} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
-   <p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>
+   {isLinearWorkItem(active)?<p className="coverage-counts" aria-live="polite">Measured (whole set): {measuredLength||'—'} LF · Carried: {active.qty} LF</p>:<p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>}
+   {!isLinearWorkItem(active)&&measuredLength>0&&<span>Measured: {measuredLength} LF. Set the work item quantity unit to LF to apply.</span>}
   </div>
   {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>{estimateDirty?'Save estimate & create and count':'Create and count'}</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing navigation">

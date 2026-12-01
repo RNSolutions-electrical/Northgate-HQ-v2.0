@@ -29,3 +29,17 @@ test('sidebar separates devices and length by work item and totals this sheet vs
   {id:'r',title:'Receptacles',sheetCount:1,count:2,sheetLength:0,length:0,runs:0}
  ]);
 });
+
+test('estimate footage sums across the drawing set by work item, converts meters and ignores devices', async()=>{
+ const {linearQuantityByWorkItem}=await import('./linearTakeoff.mjs');
+ const rows=[
+  {kind:'linear',item:'conduit',file:0,page:1,measurement:{distance:90.25,unit:'ft'}},
+  {kind:'linear',item:'conduit',file:1,page:2,measurement:{distance:9.0678,unit:'m'}},
+  {kind:'marker',item:'conduit',file:0,page:1},
+  {kind:'linear',item:'pipe',file:0,page:1,measurement:{distance:4.25,unit:'ft'}},
+  {kind:'linear',item:'bad',file:0,page:1,measurement:{distance:-1,unit:'ft'}},
+ ];
+ assert.deepEqual({...linearQuantityByWorkItem(rows)},{conduit:120,pipe:4.25});
+ rows[0].measurement.distance=95.753;
+ assert.equal(linearQuantityByWorkItem(rows).conduit,125.503);
+});

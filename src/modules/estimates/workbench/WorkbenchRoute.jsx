@@ -1,5 +1,6 @@
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
-import {applyDrawingCount,createDrawingWorkDraft,workItemsForDrawing} from './drawingCoverage.mjs';
+import {linearQuantityByWorkItem} from './linearTakeoff.mjs';
+import {applyDrawingLength,applyDrawingCount,createDrawingWorkDraft,workItemsForDrawing} from './drawingCoverage.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
 import {loadAssemblyUsage,loadLegacyAssemblyOrigins} from './assemblyUsage.mjs';
@@ -116,7 +117,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    if(!row){if(alive)setCoverageSummary(null);return;}
    const counts=Object.create(null);
    for(const m of row.marks||[]){if(m.kind==='marker')counts[m.item]=(counts[m.item]||0)+1;}
-   if(alive)setCoverageSummary({id,package:r.data.find(p=>p.id===row.package_id),counts});
+   if(alive)setCoverageSummary({id,package:r.data.find(p=>p.id===row.package_id),counts,lengths:linearQuantityByWorkItem(row.marks||[])});
   })().catch(()=>{if(alive)setCoverageSummary(null);});
   return()=>{alive=false;};
  },[selected?.estimate_id,scope,client,coverageRefresh,personalMode]);
@@ -505,6 +506,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
     const id=crypto.randomUUID();
     await saveDrawingEstimateChange(document=>createDrawingWorkDraft(document,name,id),allowDirtySave);
     return id;
+   }:undefined} onApplyLength={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(item,length,allowDirtySave)=>{
+    await saveDrawingEstimateChange(document=>applyDrawingLength(document,item,length),allowDirtySave);
    }:undefined} onApplyCount={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(item,count,allowDirtySave)=>{
     const keepOpen=workItemsForDrawing(selected.document).some(w=>w.id===item&&w.drawingDraft);
     await saveDrawingEstimateChange(document=>applyDrawingCount(document,item,count),allowDirtySave);

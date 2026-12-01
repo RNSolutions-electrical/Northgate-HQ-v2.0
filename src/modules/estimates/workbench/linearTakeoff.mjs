@@ -39,6 +39,19 @@ export function routeTotal(marks,unit){
  return marks.reduce((n,m)=>m.kind==='linear'&&m.measurement&&Object.hasOwn(LENGTH_UNITS,m.measurement.unit)?n+m.measurement.distance*LENGTH_UNITS[m.measurement.unit]/LENGTH_UNITS[unit]:n,0);
 }
 
+// Feet are the estimate unit even if a drawing is calibrated in meters. Round once after summing.
+export function linearQuantityByWorkItem(marks){
+ const totals=Object.create(null);
+ for(const mark of marks){
+  if(mark.kind!=='linear'||!Object.hasOwn(LENGTH_UNITS,mark.measurement?.unit))continue;
+  const {distance,unit}=mark.measurement;
+  if(!Number.isFinite(distance)||distance<=0)continue;
+  totals[mark.item]=(totals[mark.item]||0)+distance*(LENGTH_UNITS[unit]/LENGTH_UNITS.ft);
+ }
+ for(const id of Object.keys(totals))totals[id]=Number(totals[id].toFixed(3));
+ return totals;
+}
+
 export function takeoffTotals(marks,work,file,page,unit='ft'){
  const rows=new Map(),titles=new Map(work.map(item=>[item.id,item.name]));
  for(const mark of marks){

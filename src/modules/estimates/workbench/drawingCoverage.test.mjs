@@ -127,3 +127,23 @@ test('drawing panning accepts toolbar focus but preserves typing, form navigatio
  assert.equal(navigationDelta({key:'w',target:{closest:(s)=>s.includes('select')?{}:null}}),null);
  assert.equal(navigationDelta({key:'d',isComposing:true}),null);
 });
+
+test('linear takeoff applies only to LF work quantities and scales per-foot material once',async()=>{
+ const {applyDrawingLength}=await import('./drawingCoverage.mjs');
+ const {blankResourceMeasure}=await import('./blankSlate.mjs');
+ const conduit={id:'conduit',qty:130,workQuantityUnit:'LF',lines:[{qty:1,hours:.05},{qty:3,hours:0},{qty:2,hours:0,fixed:true}]};
+ const outlets={id:'outlets',qty:4,lines:[{qty:1,hours:.5,unit:'LF'}]};
+ const document={entries:[{items:[conduit,outlets]}],blankWorkDrafts:[{isNew:true,item:{id:'draft',qty:1,workQuantityUnit:'LF'}}]};
+ assert.throws(()=>applyDrawingLength(document,'outlets',120),/unit to LF/);
+ assert.throws(()=>applyDrawingCount(document,'conduit',4),/linear takeoff/);
+ assert.throws(()=>applyDrawingLength(document,'conduit',0),/valid run/);
+ const changed=applyDrawingLength(document,'conduit',120.25);
+ const item=changed.entries[0].items[0];
+ assert.equal(conduit.qty,130);
+ assert.equal(item.qty,120.25);
+ assert.equal(changed.entries[0].items[1].qty,4);
+ assert.deepEqual(item.lines.map(line=>blankResourceMeasure(line,item.qty).quantity),[120.25,360.75,2]);
+ assert.equal(applyDrawingLength(document,'draft',50.5).blankWorkDrafts[0].item.qty,50.5);
+ const withEdit={...document,blankWorkDrafts:[...document.blankWorkDrafts,{isNew:false,item:conduit}]};
+ assert.throws(()=>applyDrawingLength(withEdit,'conduit',120),/Resume the draft/);
+});
