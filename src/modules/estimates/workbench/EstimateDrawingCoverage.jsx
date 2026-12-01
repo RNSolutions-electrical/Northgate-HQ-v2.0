@@ -46,8 +46,9 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  const localMarks=visible.filter(m=>m.item===item);
  const selectedSet=new Set(selectedIds);
  const selected=mode==='select'?visible.filter(m=>m.kind==='marker'&&selectedSet.has(m.id)):[];
- const editableSelected=selected.filter(m=>work.some(w=>w.id===m.item));
- const modified=editableSelected.length>0&&editableSelected.length===selected.length&&Object.values(batch).some(Boolean);
+ const hasUnavailableSource=selected.some(m=>!work.some(w=>w.id===m.item));
+ const destination=batch.item?work.find(w=>w.id===batch.item):null;
+ const modified=selected.length>0&&(batch.item?!!destination:!hasUnavailableSource)&&Object.values(batch).some(Boolean);
  const canRestyle=localMarks.some(m=>{const prior=counterStyle(m);return m.kind==='marker'&&(prior.markerShape!==style.markerShape||prior.markerSize!==style.markerSize);});
  const position=(next)=>{viewRef.current=next;setView(next);};
  function fit(){
@@ -130,10 +131,15 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
  }
  function editSelection(){
   if(!mutable||!modified)return;
-  const next=updateSelectedCounters(marks,editableSelected.map(m=>m.id),batch);
-  if(next.some((mark,i)=>mark!==marks[i]))change(next);
-  if(filter&&batch.item&&batch.item!==item)clearSelection();
-  else setBatch(unchanged);
+  const next=updateSelectedCounters(marks,selected.map(m=>m.id),batch);
+  const changed=next.filter((mark,i)=>mark!==marks[i]).length;
+  const moved=destination?next.filter((mark,i)=>mark.item!==marks[i].item).length:0;
+  if(changed)change(next);
+  if(destination)setItem(destination.id);
+  setBatch(unchanged);
+  if(moved)setStatus('Moved '+moved+' '+(moved===1?'counter':'counters')+' to '+(destination.name||'the selected work item')+'. Save drawing marks to keep the move.');
+  else if(changed)setStatus('Updated '+changed+' '+(changed===1?'counter':'counters')+'. Save drawing marks to keep the edits.');
+  else setStatus('The selected counters already match those settings.');
   pane.current?.focus({preventScroll:true});
  }
  function removeSelection(){
@@ -262,6 +268,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
     <button type="button" disabled={!visible.some(m=>m.kind==='marker')} onClick={()=>{setSelectedIds(visible.filter(m=>m.kind==='marker').map(m=>m.id));setMulti(true);setBatch(unchanged);}}>Select all shown</button>
     <button type="button" disabled={!selected.length} onClick={clearSelection}>Clear selection</button>
     <span aria-live="polite">{selected.length} selected</span>
+    {hasUnavailableSource&&<span>Some counters have no current work item. Choose Move to to reassign them.</span>}
    </div>
    <div className="coverage-toolbar" role="group" aria-label="Edit selected counters">
     <label>Move to <select disabled={!mutable||!selected.length} value={batch.item} onChange={e=>setBatch({...batch,item:e.target.value})}><option value="">Keep work item</option>{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}{w.drawingDraft?' (draft)':''}</option>)}</select></label>
