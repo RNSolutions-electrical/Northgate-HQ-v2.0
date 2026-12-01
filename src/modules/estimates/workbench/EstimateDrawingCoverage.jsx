@@ -1,4 +1,4 @@
-import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS} from './linearTakeoff.mjs';
+import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals} from './linearTakeoff.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
 const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter'],['linear','Linear Takeoff']];
@@ -46,7 +46,8 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  const pointers=useRef(new Map()),gesture=useRef(null), initial=useRef(null);
  const marks=history.marks,dirty=savedMarks!==null&&marks!==savedMarks;
  const [lineMode,setLineMode]=useState('points'),[path,setPath]=useState([]),[known,setKnown]=useState(''),[manual,setManual]=useState(''),[lengthUnit,setLengthUnit]=useState('ft'),[linePattern,setLinePattern]=useState('solid'),[lineWeight,setLineWeight]=useState('medium');
- const [calibrating,setCalibrating]=useState(false),[scales,setScales]=useState({});
+ const [calibrating,setCalibrating]=useState(false),[scales,setScales]=useState({}),[showTotals,setShowTotals]=useState(false);
+ const summary=useMemo(()=>takeoffTotals(marks,work,file,page,lengthUnit),[marks,work,file,page,lengthUnit]);
  const sheetKey=file+':'+page;
  const sheetCalibration=scales[sheetKey]||null;
  const sheetScale=sheetCalibration?.cleared?null:sheetCalibration||[...marks].reverse().find(m=>m.kind==='linear'&&m.file===file&&m.page===page&&m.measurement?.method==='calibrated')?.measurement;
@@ -293,6 +294,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
    <button type="button" title="Internal PDF for the selected drawing. Save drawing marks before downloading." disabled={busy||dirty||!doc||revision===null} onClick={()=>op(exportTakeoff)}>Download takeoff PDF</button>
    <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
+   <button type="button" aria-expanded={showTotals} aria-controls="drawing-takeoff-totals" onClick={()=>setShowTotals(v=>!v)}>{showTotals?'Hide takeoff totals':'Show takeoff totals'}</button>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
   </div>
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Estimate controls">
@@ -364,12 +366,20 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   </div></>}
   {error&&<p className="coverage-hint" role="alert">{error}</p>}{!error&&status&&<p className="coverage-hint" role="status">{status}</p>}
   <p className="coverage-hint">WASD or arrows pan; scroll zooms. In Select, Shift-click to add or remove counters.</p>
-  <div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
+  <div className="drawing-view-with-totals"><div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
    onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
    <div ref={stage} className="coverage-sheet" style={{width:dims?.width??1,height:dims?.height??1,transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')',visibility:dims?'visible':'hidden'}}>
     <canvas ref={canvas} aria-label={'Drawing page '+page}/>
     <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),mode==='select'&&selectedSet.has(m.id),view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
    </div>
-  </div>
+  </div>{showTotals&&<aside id="drawing-takeoff-totals" className="drawing-totals-sidebar" aria-label="Takeoff totals by work item">
+   <header><strong>Takeoff totals</strong><button type="button" aria-label="Close takeoff totals" onClick={()=>setShowTotals(false)}>Close</button></header>
+   {summary.length===0?<p>No devices or runs marked yet.</p>:<ul>{summary.map(row=><li key={row.id}>
+    <strong>{row.title}</strong>
+    {row.count>0&&<div>Devices: <b>{row.sheetCount}</b> on this sheet · <b>{row.count}</b> in set</div>}
+    {row.runs>0&&<div>Length: <b>{showLength(row.sheetLength,lengthUnit)}</b> on this sheet · <b>{showLength(row.length,lengthUnit)}</b> in set</div>}
+   </li>)}</ul>}
+   {dirty&&<small>Includes unsaved marks.</small>}
+  </aside>}</div>
  </section>;
 }

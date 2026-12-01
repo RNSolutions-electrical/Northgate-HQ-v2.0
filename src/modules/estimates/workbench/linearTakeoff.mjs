@@ -38,3 +38,20 @@ export function routeMeasurement({points,dims,scale,manual,unit}){
 export function routeTotal(marks,unit){
  return marks.reduce((n,m)=>m.kind==='linear'&&m.measurement&&Object.hasOwn(LENGTH_UNITS,m.measurement.unit)?n+m.measurement.distance*LENGTH_UNITS[m.measurement.unit]/LENGTH_UNITS[unit]:n,0);
 }
+
+export function takeoffTotals(marks,work,file,page,unit='ft'){
+ const rows=new Map(),titles=new Map(work.map(item=>[item.id,item.name]));
+ for(const mark of marks){
+  if(mark.kind!=='marker'&&mark.kind!=='linear')continue;
+  if(mark.kind==='linear'&&!Object.hasOwn(LENGTH_UNITS,mark.measurement?.unit))continue;
+  const row=rows.get(mark.item)||{id:mark.item,title:titles.get(mark.item)||'Unavailable work item',sheetCount:0,count:0,sheetLength:0,length:0,runs:0};
+  const onSheet=mark.file===file&&mark.page===page;
+  if(mark.kind==='marker'){row.count++;if(onSheet)row.sheetCount++;}
+  else{
+   const length=mark.measurement.distance*LENGTH_UNITS[mark.measurement.unit]/LENGTH_UNITS[unit];
+   row.length+=length;row.runs++;if(onSheet)row.sheetLength+=length;
+  }
+  rows.set(mark.item,row);
+ }
+ return [...rows.values()].sort((a,b)=>a.title.localeCompare(b.title));
+}
