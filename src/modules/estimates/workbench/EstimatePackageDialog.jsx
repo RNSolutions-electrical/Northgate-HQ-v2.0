@@ -1,3 +1,4 @@
+import {useUser} from '@clerk/clerk-react';
 import EstimateDrawingCoverage from './EstimateDrawingCoverage.jsx';
 import './drawingCoverage.css';
 import React,{useEffect,useRef,useState} from 'react';
@@ -18,7 +19,8 @@ function downloadBlob(blob,name){
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyCount,onCreateWorkItem,onCoverageSaved,estimateDirty}){
- const dialog=useRef(null);
+ const dialog=useRef(null),{user}=useUser();
+ const generatedBy=user?.fullName?.trim()||[user?.firstName,user?.lastName].filter(Boolean).join(' ')||(user?.username&&!user.username.includes('@')?user.username:null);
  const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false);
  const [drawings,setDrawings]=useState([]),[jobs,setJobs]=useState(null),[job,setJob]=useState(defaultJob||''),[docs,setDocs]=useState([]),[doc,setDoc]=useState('');
  const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[history,setHistory]=useState([]);
@@ -75,7 +77,7 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    const source=approved||estimate.document;
    const [proposal,breakdown]=drawingsOnly?[]:await Promise.all([approved?exportApprovedProposalPdf(approved):exportDraftProposalPdf(source),exportInternalEstimateAuditPdf(source,{approved:!!approved,costs:true,notes:true})]);
    const date=dateStamp(),id=crypto.randomUUID();
-   const result=await buildEstimatePackage({drawings,date,estimateId,version,saveRevision,proposal,breakdown});
+   const result=await buildEstimatePackage({drawings,date,generatedBy,estimateId,version,saveRevision,proposal,breakdown});
    if(result.internal.size>41943040||result.customer.size>41943040)throw Error('The generated package exceeds the 40 MiB storage limit.');
    assertCurrent();
    const db=await client(),bucket=db.storage.from(BUCKET),path=estimateId+'/'+id+'/';
@@ -100,7 +102,7 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
  }
  return <dialog ref={dialog} className={coverage?'estimate-coverage-dialog':undefined} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  {coverage?<EstimateDrawingCoverage key={coverage.id} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onClose={close} onDirty={setCoverageDirty} onApplyCount={onApplyCount} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved}/>:<>
+  {coverage?<EstimateDrawingCoverage key={coverage.id} generatedBy={generatedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onClose={close} onDirty={setCoverageDirty} onApplyCount={onApplyCount} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved}/>:<>
   <h2 id="estimate-package-title">Estimate packages</h2>
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>
@@ -111,7 +113,7 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
     <label>Job PDF <select value={doc} onChange={e=>setDoc(e.target.value)}><option value="">Select an accessible PDF</option>{docs.map(d=><option key={d.id} value={d.id}>{d.file_name}</option>)}</select></label>
     <button type="button" onClick={addExisting} disabled={!doc}>Copy drawing into package</button>
    </>}
-   {drawings.length>0&&<p>Review or edit detected labels. Leave unknown fields blank. Stamps add a margin below each sheet; the original PDFs stay unchanged.</p>}
+   {drawings.length>0&&<p>Review or edit detected labels. Leave unknown fields blank. Stamps show who generated the package and when. They go in clear title-block space where available, or below the title block. Original PDFs stay unchanged.</p>}
    {drawings.map((d,k)=><details key={k}>
     <summary>{d.name} · {d.sheets.length} {d.sheets.length===1?'page':'pages'}</summary>
     <button type="button" onClick={()=>setDrawings(r=>r.filter((_,i)=>i!==k))}>Remove drawing</button>

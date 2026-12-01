@@ -29,7 +29,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,onBack,onClose,onApplyCount,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
+export default function EstimateDrawingCoverage({client,entry,estimate,generatedBy,readOnly,onBack,onClose,onApplyCount,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const [item,setItem]=useState(work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState('pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
@@ -214,6 +214,23 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
   a.href=url;a.download='Internal-takeoff-counts-'+entry.package_date+'.csv';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
+ async function exportTakeoff(){
+  const name=entry.files[file].name,bytes=originalFromArchive(archive.current,file,name);
+  const [{buildTakeoffPdf},{findTitleBlockArea}]=await Promise.all([import('./takeoffPdf.mjs'),import('./drawingStamp.mjs')]);
+  const sheets=entry.files[file].sheets,stampAreas=[];
+  for(let i=0;i<sheets.length;i++){
+   try{
+    const source=await doc.getPage(i+1);
+    stampAreas.push(await findTitleBlockArea(source,(await source.getTextContent()).items));
+   }catch{stampAreas.push(null);}
+  }
+  const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const pdf=await buildTakeoffPdf({drawing:{bytes,name,sheets,stampAreas},marks,work,file,date,generatedBy});
+  const url=URL.createObjectURL(new Blob([pdf],{type:'application/pdf'})),a=document.createElement('a');
+  a.href=url;a.download='Internal Takeoff - '+name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+  setStatus('Takeoff PDF downloaded with per-sheet counts.');
+ }
  async function save(){
   const db=await client();
   const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:marks}));
@@ -229,6 +246,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
    <button type="button" disabled={!mutable||!onApplyCount||!active||!counts.total||Number(active.qty)===counts.total} onClick={()=>op(async()=>{if(dirty)await save();await onApplyCount(item,counts.total,estimateDirty===true);if(active.drawingDraft){setStatus('Draft quantity updated to '+counts.total+'.');pane.current?.focus({preventScroll:true});}})}>{estimateDirty?'Save estimate & apply':'Apply'} {counts.total} to {active?.drawingDraft?'draft':'estimate'} quantity</button>
    <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
+   <button type="button" title="Internal PDF for the selected drawing. Save drawing marks before downloading." disabled={busy||dirty||!doc||revision===null} onClick={()=>op(exportTakeoff)}>Download takeoff PDF</button>
    <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
   </div>
