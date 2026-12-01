@@ -232,4 +232,61 @@ export default function EstimateDrawingCoverage({client,entry,estimate,readOnly,
    <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
   </div>
-  <div className="coverage-toolbar coverage-group" role="group"
+  <div className="coverage-toolbar coverage-group" role="group" aria-label="Estimate controls">
+   <strong>Estimate</strong>
+   <label>Work item <select value={item} onChange={e=>{setItem(e.target.value);clearSelection();}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
+   {onCreateWorkItem&&<button type="button" disabled={!mutable} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
+   <p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>
+  </div>
+  {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>{estimateDirty?'Save estimate & create and count':'Create and count'}</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
+  <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing navigation">
+   <strong>Drawing</strong>
+   <label>File <select aria-label="Drawing file" value={file} onChange={e=>{setFile(Number(e.target.value));setPage(1);clearSelection();}}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>
+   <label>Sheet <select value={page} onChange={e=>{setPage(Number(e.target.value));clearSelection();}}>{entry.files[file].sheets.map((s,i)=><option key={i} value={i+1}>{[s.number,s.title].filter(Boolean).join(' - ')||'Page '+(i+1)}</option>)}</select></label>
+   <button type="button" onClick={fit} disabled={!dims}>Fit drawing</button><button type="button" onClick={()=>zoom(1.25)} disabled={!dims} aria-label="Zoom in">+</button><button type="button" onClick={()=>zoom(.8)} disabled={!dims} aria-label="Zoom out">−</button>
+   <label><input type="checkbox" checked={filter} onChange={e=>{setFilter(e.target.checked);clearSelection();}}/> Selected item only</label>
+  </div>
+  <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
+   <strong>Tools</strong>
+   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={!['pan','select'].includes(id)&&(!mutable||!item)} onClick={()=>{if(id!==mode)clearSelection();setMode(id);}}>{name}</button>)}
+   <button type="button" disabled={!mutable||!history.past.length} onClick={()=>historyStep('undo')}>Undo</button>
+   <button type="button" disabled={!mutable||!history.future.length} onClick={()=>historyStep('redo')}>Redo</button>
+   <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):i+1+'. '+m.kind}</option>)}</select></label>
+  </div>
+  {['count','rectangle','highlight'].includes(mode)&&<div className="coverage-toolbar" role="group" aria-label="New mark appearance">
+   <label>Color <select value={color} onChange={e=>setColor(e.target.value)}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+   {mode==='count'&&<>
+    <label>Counter shape <select value={style.markerShape} onChange={e=>setStyle({...style,markerShape:e.target.value})}>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
+    <label>Counter size <select value={style.markerSize} onChange={e=>setStyle({...style,markerSize:e.target.value})}>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
+    <button type="button" disabled={!mutable||!canRestyle} onClick={()=>{change(restyleSheetCounters(marks,item,file,page,style));pane.current?.focus({preventScroll:true});}}>Restyle item on this sheet</button>
+   </>}
+  </div>}
+  {mode==='select'&&<>
+   <div className="coverage-toolbar" role="group" aria-label="Counter selection">
+    <label><input type="checkbox" checked={multi} onChange={e=>setMulti(e.target.checked)}/> Multi-select</label>
+    <label>Counter <select value="" onChange={e=>pickCounter(e.target.value,multi)}><option value="">Choose or click</option>{visible.filter(m=>m.kind==='marker').map(m=><option key={m.id} value={m.id}>{selectedSet.has(m.id)?'✓ ':''}#{sequence.get(m.id)} · {work.find(w=>w.id===m.item)?.name||'Unavailable work item'}</option>)}</select></label>
+    <button type="button" disabled={!visible.some(m=>m.kind==='marker')} onClick={()=>{setSelectedIds(visible.filter(m=>m.kind==='marker').map(m=>m.id));setMulti(true);setBatch(unchanged);}}>Select all shown</button>
+    <button type="button" disabled={!selected.length} onClick={clearSelection}>Clear selection</button>
+    <span aria-live="polite">{selected.length} selected</span>
+    {hasUnavailableSource&&<span>Some counters have no current work item. Choose Move to to reassign them.</span>}
+   </div>
+   <div className="coverage-toolbar" role="group" aria-label="Edit selected counters">
+    <label>Move to <select disabled={!mutable||!selected.length} value={batch.item} onChange={e=>setBatch({...batch,item:e.target.value})}><option value="">Keep work item</option>{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}{w.drawingDraft?' (draft)':''}</option>)}</select></label>
+    <label>Color <select disabled={!mutable||!selected.length} value={batch.color} onChange={e=>setBatch({...batch,color:e.target.value})}><option value="">Keep color</option>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+    <label>Counter shape <select disabled={!mutable||!selected.length} value={batch.markerShape} onChange={e=>setBatch({...batch,markerShape:e.target.value})}><option value="">Keep shape</option>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
+    <label>Counter size <select disabled={!mutable||!selected.length} value={batch.markerSize} onChange={e=>setBatch({...batch,markerSize:e.target.value})}><option value="">Keep size</option>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
+    <button type="button" disabled={!mutable||!modified} onClick={editSelection}>Apply edits</button>
+    <button type="button" disabled={!mutable||!selected.length} onClick={()=>{if(selected.length===1||window.confirm('Remove '+selected.length+' selected counters?'))removeSelection();}}>Remove selected</button>
+   </div>
+  </>}
+  {error&&<p className="coverage-hint" role="alert">{error}</p>}{!error&&status&&<p className="coverage-hint" role="status">{status}</p>}
+  <p className="coverage-hint">WASD or arrows pan; scroll zooms. In Select, Shift-click to add or remove counters.</p>
+  <div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
+   onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
+   <div ref={stage} className="coverage-sheet" style={{width:dims?.width??1,height:dims?.height??1,transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')',visibility:dims?'visible':'hidden'}}>
+    <canvas ref={canvas} aria-label={'Drawing page '+page}/>
+    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),mode==='select'&&selectedSet.has(m.id),view.scale))}{working&&overlay(working,dims)}</svg>
+   </div>
+  </div>
+ </section>;
+}
