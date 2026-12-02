@@ -2,8 +2,9 @@ import { WorkspaceLoading } from '../../../components/ui/WorkspaceLoading.jsx';
 import {applyTakeoffQuantities} from './takeoffPanel.mjs';
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
-import {createDrawingWorkDraft} from './drawingCoverage.mjs';
+import {createDrawingWorkDraft,originalFromArchive} from './drawingCoverage.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
+import {isBetaEnabled} from './electricalBeta.mjs';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
 import {loadAssemblyUsage,loadLegacyAssemblyOrigins} from './assemblyUsage.mjs';
 import {withDraftIdentity} from './draftIdentity.mjs';
@@ -11,7 +12,7 @@ import BlankSlateEditor from './BlankSlateEditor.jsx';
 import {blankDocument,requireBlankAccounting,hasResourceAdjustments} from './blankSlate.mjs';
 import {newLaborRates} from './laborRates.mjs';
 import { getSupabaseAccessToken } from '../../../services/clerkToken.js';
-import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
+import React,{lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useAuth} from '@clerk/clerk-react';
 import {useBlocker,useLocation,useNavigate,useOutletContext,useParams} from 'react-router-dom';
@@ -30,6 +31,7 @@ import workspaceCSS from './workspace.css?inline';
 import {estimateEditorHeight,NARROW_ESTIMATE_EDITOR} from './editorViewport.mjs';
 import catalogueCSS from '../../inventory/materialCatalogue.css?inline';
 const css=baseCSS+'\n'+workspaceCSS+'\n'+catalogueCSS;
+const ElectricalBeta=lazy(()=>import('./ElectricalBeta.jsx'));
 import {handoffDestinationState} from './handoff.mjs';
 import {estimateRecordUrl,estimatesSectionFromLocation,estimatesSectionUrl} from '../estimatesNavigation.js';
 import {jobRecordUrl} from '../../jobs/jobsNavigation.js';
@@ -102,6 +104,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const [handoffs,setHandoffs]=useState({});
  const [associatedJob,setAssociatedJob]=useState(null);
  const [packageKey,setPackageKey]=useState(null),[estimateDirty,setEstimateDirty]=useState(false),drawingEditorRef=useRef(null);
+ const [betaKey,setBetaKey]=useState(null);
  const [coverageRefresh,setCoverageRefresh]=useState(0),[coverageSummary,setCoverageSummary]=useState(null);
  const [checklistConfig,setChecklistConfig]=useState(null);
  const markDirty=useCallback(value=>{dirty.current=value;setEstimateDirty(value);},[]);
@@ -498,6 +501,49 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const document={...(approvedSnapshot?.workbench_document||selected.document),approvedAt:approvedSnapshot?.approved_at||null,libraryDefaultRateCurrent:librarySettings.current?.default_rate,library:structuredClone(library.current)};
   const personalLocked=personalMode&&!['draft','returned','declined'].includes(selected.estimates?.status);
   const officialPending=!personalMode&&selected.estimates?.status==='submitted',officialApproved=!personalMode&&selected.estimates?.status==='approved';
+  const betaAvailable=isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA)&&!personalMode&&division==='Electrical'&&permissions.canEstimate&&permissions.canAccessDeveloper&&!!recipeActorId;
+  const selectedBetaKey=betaAvailable?'hq.electricalBeta.v1:'+recipeActorId+':'+selected.estimate_id:null;
+  const requireBeta=()=>{
+   if(!betaAvailable||!recipeMounted.current||recipeActor.current!==recipeActorId||active.current?.estimate_id!==selected.estimate_id)
+    throw Error('Open the same Electrical estimate in staging before continuing.');
+  };
+  const betaDrawingList=async()=>{
+   requireBeta();const db=await client();requireBeta();
+   const res=await db.from('estimate_packages').select('id,package_date,save_revision,files').eq('estimate_id',selected.estimate_id).order('completed_at',{ascending:false}).limit(20);
+   requireBeta();if(res.error)throw res.error;
+   return res.data.flatMap(pkg=>(pkg.files||[]).flatMap((file,index)=>file.name?[{key:pkg.id+':'+index,packageId:pkg.id,index,name:file.name,label:file.name+' · '+pkg.package_date+' · save '+pkg.save_revision}]:[]));
+  };
+  const loadBetaDrawing=async(src)=>{
+   requireBeta();const db=await client();requireBeta();
+   const keyPath=selected.estimate_id+'/'+src.packageId+'/internal.zip';
+   const {data,error}=await db.storage.from('estimate-packages-private').download(keyPath);
+   requireBeta();if(error)throw error;
+   const bytes=originalFromArchive(await data.arrayBuffer(),src.index,src.name);
+   return new File([bytes],src.name,{type:'application/pdf'});
+  };
+  const createBetaDraft=async(workspace)=>{
+   requireBeta();
+   if(dirty.current||saving.current)throw Error('Save or close unsaved editor changes before opening a separate rehearsal estimate.');
+   const actor=recipeActorId,isCurrent=()=>recipeMounted.current&&recipeActor.current===actor;
+   const {buildRehearsalDraft}=await import('./electricalRehearsal.mjs');
+   requireBeta();
+   const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date());
+   const name=((document.name||'Electrical').slice(0,104)+' | Beta rehearsal '+date).slice(0,160);
+   const draft=buildRehearsalDraft(newLaborRates(blankDocument(name,document.customer||''),librarySettings.current),workspace,()=>crypto.randomUUID());
+   const token=await getSupabaseAccessToken(bindTokenToActor(getToken,actor,isCurrent));requireBeta();
+   const db=createSupabaseClient(token);
+   // Always create a separate draft. Do not pass the original estimate ID or any catalog updates.
+   const {data,error}=await db.rpc('save_estimate_workbench',{
+    p_estimate_id:null,p_division:'Electrical',p_document:withDraftIdentity(draft),p_expected_revision:null,p_catalogue_updates:[]
+   });
+   if(error)throw error;
+   if(isCurrent()&&data?.estimate_id){
+    const newRow={...data,estimates:data.estimates||{division:'Electrical',status:'draft',version_number:1}};
+    setRows(current=>[newRow,...current.filter(r=>r.estimate_id!==newRow.estimate_id)]);
+    return {open:()=>openRecord(newRow),name};
+   }
+   return {name};
+  };
   const saveDrawingEstimateChange=async(transform,allowDirtySave)=>{
    if(saving.current)throw Error('Wait for the current estimate save to finish, then try again.');
    if(active.current?.estimate_id!==selected.estimate_id||active.current?.revision!==selected.revision)throw Error('The saved estimate changed. Keep any unsaved work, then reopen the current estimate before trying again.');
@@ -510,6 +556,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
   };
   return <section className="workspace-stack">
    {error&&<p role="alert">{error}</p>}
+   {betaAvailable&&<div><button type="button" className="secondary-button" aria-expanded={betaKey===selectedBetaKey} onClick={()=>setBetaKey(v=>v===selectedBetaKey?null:selectedBetaKey)}>Electrical Beta</button></div>}
+   {betaAvailable&&betaKey===selectedBetaKey&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} onClose={()=>setBetaKey(null)}/></Suspense>}
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
    {!personalMode&&permissions.canEstimate&&<PersonalEstimateSubmission key={'submission:'+selected.estimate_id} routeKey={location.key} locked={officialPending||officialApproved} lockedLabel={officialApproved?'Approved estimate':'Submitted for review'} lockedMessage={officialApproved?'Approved snapshot retained in Estimates. Linking to a destination is optional.':'This saved estimate is locked while awaiting a review decision.'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitOfficial}/>}
    {!personalMode&&document.blankSlateVersion!==1&&<div><button type="button" aria-haspopup="dialog" className="secondary-button" onClick={()=>setPackageKey(selected.estimate_id)}>Estimate Packages</button></div>}

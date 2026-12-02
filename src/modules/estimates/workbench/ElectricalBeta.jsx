@@ -1,0 +1,231 @@
+import React,{useEffect,useMemo,useRef,useState} from 'react';
+import ElectricalBetaDrawing from './ElectricalBetaDrawing.jsx';
+import {basicEmtSuggestion,canMoveGroup,carrySheetCount,csvRequests,groupLabel,newRun,newWorkspace,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
+import {betaFile} from './electricalBetaFiles.mjs';
+import './electricalBeta.css';
+const id=()=>crypto.randomUUID();
+const money=n=>n==null?'Unresolved':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
+function initial(key){
+ try{const raw=JSON.parse(localStorage.getItem(key)||'null');return raw?.version===1?{...newWorkspace(),...raw}:newWorkspace();}
+ catch{return newWorkspace();}
+}
+const input=(label,value,change,opts={})=><label>{label}<input {...opts} value={value??''} onChange={e=>change(e.target.value)}/></label>;
+const select=(label,value,change,options)=><label>{label}<select value={value??''} onChange={e=>change(e.target.value)}>{options.map(o=><option key={o[0]} value={o[0]}>{o[1]}</option>)}</select></label>;
+const routeOptions=[['home','Home Run'],['conduit','Conduit Run'],['cable','Cable Run']];
+const kindOptions=[...routeOptions,['device','Device Assembly'],['light','Lighting & Fixture'],['equipment','Equipment Connection'],['custom','Custom Assembly']];
+export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose}){
+ const [data,setData]=useState(()=>initial(storageKey)),[active,setActive]=useState(''),[tab,setTab]=useState('Work Items'),[now,setNow]=useState(Date.now),[query,setQuery]=useState(''),[std,setStd]=useState(true),[drawing,setDrawing]=useState(false),[err,setErr]=useState(''),[newName,setNewName]=useState(''),[groupName,setGroupName]=useState(''),[chosen,setChosen]=useState([]),[undo,setUndo]=useState(null);
+ const run=data.runs.find(r=>r.id===active),qResult=quoteReview(data.quotes);
+ const [drawingSources,setDrawingSources]=useState([]),[drawingNote,setDrawingNote]=useState(''),[savingCopy,setSavingCopy]=useState(false),[copy,setCopy]=useState(null),[copyError,setCopyError]=useState('');
+ const [timerCorrection,setTimerCorrection]=useState(false),[newMinutes,setNewMinutes]=useState(''),[timerNote,setTimerNote]=useState('');
+ const [quoteFileError,setQuoteFileError]=useState('');
+ const [recipeIssue,setRecipeIssue]=useState('');
+ const [lastRemoved,setLastRemoved]=useState(null);
+ const inFlight=useRef(false);
+ const materials=useMemo(()=>searchMaterials([...data.materials,...catalogue],query,std),[data.materials,catalogue,query,std]);
+ useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(data));setErr('');}catch{setErr('Browser storage is unavailable. Export the review before closing.');}},[data,storageKey]);
+ useEffect(()=>{if(data.timer.started==null)return;const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t);},[data.timer.started]);
+ const patch=(k,fn)=>setData(d=>({...d,[k]:fn(d[k])}));
+ const patchRun=fn=>patch('runs',rs=>rs.map(r=>r.id===active?fn(r):r));
+ const runFields=f=>patchRun(r=>({...r,...f}));
+ const patchLine=(lineId,f)=>patchRun(r=>({...r,lines:r.lines.map(l=>l.id===lineId?{...l,...f}:l)}));
+ const add=(kind,box)=>{const r=newRun(id(),kind);const title=kindOptions.find(x=>x[0]===kind)?.[1]||'Work item';let n=1;while(data.runs.some(x=>x.name===title+' '+n))n++;r.name=title+' '+n;r.startBoxId=box?.id||'';patch('runs',x=>[...x,r]);setActive(r.id);setDrawing(false);setTab('Work Items');};
+ const materialLine=(m,f={})=>({id:id(),catalogueId:m.betaLocal?null:m.id,materialCode:m.material_code,name:m.name,notes:'',qty:'1',basis:['FT','LF','LINEAR FOOT'].includes(String(m.unit).toUpperCase())?'LF':'Fixed',unit:m.unit||'EA',price:m.price??'',hours:m.hours??'',source:m.priceSource||'Unverified',scope:'',...f});
+ const attachMaterial=m=>patchRun(r=>({...r,lines:[...r.lines,materialLine(m)]}));
+ const elapsed=Math.max(0,Math.floor((data.timer.ms+(data.timer.started==null?0:now-data.timer.started))/1000));
+ const time=[Math.floor(elapsed/3600),Math.floor(elapsed/60)%60,elapsed%60].map(x=>String(x).padStart(2,'0')).join(':');
+ const withEndpoints=r=>({...r,start:data.boxes.find(b=>b.id===r.startBoxId)?.name||r.start,end:data.boxes.find(b=>b.id===r.endBoxId)?.name||r.end});
+ const totals=data.runs.map(withEndpoints).map(r=>({run:r,review:runReview(r)}));
+ const localKey=r=>kindOptions.find(x=>x[0]===r.kind)?.[1]||'Work item';
+ const route=run&&routeOptions.some(([k])=>k===run.kind);
+ const counting=run&&['device','light'].includes(run.kind);
+ const groupOptions=[['','No group'],...data.groups.map(g=>[g.id,groupLabel(g.id,data.groups)])];
+ const arrange=fn=>{setUndo({groups:data.groups,runs:data.runs.map(r=>({id:r.id,groupId:r.groupId||''}))});setData(fn);};
+ const addGroup=()=>{if(!groupName.trim())return;const g={id:id(),name:groupName.trim(),parentId:'',collapsed:false};arrange(d=>({...d,groups:[...d.groups,g],runs:d.runs.map(r=>chosen.includes(r.id)?{...r,groupId:g.id}:r)}));setGroupName('');setChosen([]);};
+ const restore=()=>{setData(d=>({...d,groups:undo.groups,runs:d.runs.map(r=>({...r,groupId:undo.runs.find(x=>x.id===r.id)?.groupId||''}))}));setUndo(null);};
+ function workCard(r){
+  return <li key={r.id}><label><input type="checkbox" checked={chosen.includes(r.id)} onChange={e=>setChosen(xs=>e.target.checked?[...xs,r.id]:xs.filter(x=>x!==r.id))}/> Select {r.name}</label>
+   <button type="button" aria-pressed={active===r.id} onClick={()=>{setActive(r.id);setDrawing(false);setRecipeIssue('');}}>{r.name||localKey(r)}</button></li>;
+ }
+ function tree(parent=''){
+  return data.groups.filter(g=>(g.parentId||'')===parent).map(g=><details key={g.id} open={!g.collapsed} className="eb-group" onToggle={e=>{const collapsed=!e.currentTarget.open;if(collapsed!==g.collapsed)patch('groups',gs=>gs.map(x=>x.id===g.id?{...x,collapsed}:x));}}><summary>{g.name}</summary>
+   {select('Move group under',g.parentId,parentId=>arrange(d=>({...d,groups:d.groups.map(x=>x.id===g.id?{...x,parentId}:x)})),groupOptions.filter(([v])=>canMoveGroup(g.id,v,data.groups)))}
+   <ul className="eb-items">{data.runs.filter(r=>r.groupId===g.id).map(workCard)}</ul>
+   {tree(g.id)}
+  </details>);
+ }
+ const current=run?runReview(withEndpoints(run)):null;
+ async function showDrawing(force=false){
+  if(drawing&&force!==true){setDrawing(false);return;}
+  setDrawing(true);
+  if(!listDrawings)return;
+  setDrawingNote('Checking saved staging drawings…');
+  try{const rows=await listDrawings();setDrawingSources(rows);setDrawingNote(rows.length?'':'No saved drawing package on this estimate. You can open the approved PDF from your computer.');}
+  catch(e){setDrawingNote(e.message||'Saved drawings are unavailable. You can still open a local PDF.');}
+ }
+ const carrying=new Set(data.quotes.filter(q=>q.mode!=='Reference').flatMap(q=>String(q.scope||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean)));
+ const scopeCovered=l=>!!l.scope&&carrying.has(l.scope.trim().toLowerCase());
+ const rawMaterial=totals.reduce((n,x)=>n+x.review.rows.reduce((s,l)=>s+(scopeCovered(l)?0:l.material??0),0),0);
+ const gap=totals.reduce((n,x)=>n+x.review.open.length+x.review.rows.filter(l=>l.laborHours==null||!scopeCovered(l)&&l.material==null).length,0);
+ function download(){
+  const payload={project,exported:new Date().toISOString(),estimatingSeconds:elapsed,projectOnly:true,runs:totals,boxes:data.boxes,groups:data.groups,quotes:data.quotes,quoteReview:qResult,knownMaterial:rawMaterial,unresolvedCount:gap};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));const a=window.document.createElement('a');a.href=url;a.download='electrical-beta-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+ }
+ function downloadRequest(){
+  const csv=csvRequests({runs:totals.map(r=>r.run)});
+  const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=window.document.createElement('a');a.href=url;a.download='electrical-beta-quote-request.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+ }
+ function printReview(){
+  const target=window.open('','_blank');if(!target){setCopyError('Allow a pop-up to print the beta review.');return;}
+  target.opener=null;
+  const d=target.document;d.title=project+' · Electrical Beta review';
+  const style=d.createElement('style');style.textContent='body{font:14px system-ui,sans-serif;margin:32px;color:#15263a} section{break-inside:avoid;border-top:1px solid #b5c2ce;margin:12px 0} h1,h2,h3{margin:12px 0 6px}@media print{body{margin:0}button{display:none}}';d.head.append(style);
+  const add=(tag,value,to=d.body)=>{const el=d.createElement(tag);el.textContent=value;to.append(el);return el;};
+  add('h1',project+' · Electrical Beta review');
+  add('p','Internal staging draft. This is not a proposal. Incomplete values are not zero.');
+  add('p','Known material outside quotes: '+money(rawMaterial)+' | Carried quotes: '+money(qResult.carried)+' | Active estimating time: '+time);
+  add('h2','Unresolved and exclusions');
+  qResult.errors.forEach(e=>add('p',e));
+  add('p',gap+' run or line issue(s). Verify shared boxes and accessories before release.');
+  add('h2','Work and quantity sources');
+  const sequence={home:0,conduit:1,cable:2,device:3,light:4,equipment:5,custom:6};
+  for(const {run:r,review:v} of [...totals].sort((a,b)=>(sequence[a.run.kind]??7)-(sequence[b.run.kind]??7))){
+   const target=add('section','');
+   add('h3',r.name||'Untitled work item',target);
+   add('p',[groupLabel(r.groupId,data.groups),r.start||r.end?[r.start,r.end].filter(Boolean).join(' to '):'',r.feet?r.feet+' feet ('+r.lengthSource+')':'',r.measurement?r.measurement.file+' page '+r.measurement.page:'',r.notes].filter(Boolean).join(' | '),target);
+   if(v.open.length)add('p','Unresolved: '+v.open.join(', '),target);
+   const ul=add('ul','',target);
+   for(const l of v.rows)add('li',[l.name,(l.quantity??'Unresolved')+' '+l.unit,scopeCovered(l)?'Material covered by '+l.scope:money(l.material), (l.laborHours??'Unresolved')+' labor hours',l.source,l.notes].filter(Boolean).join(' | '),ul);
+  }
+  add('h2','Shared boxes');
+  for(const b of data.boxes)add('p',b.name+' | Slack: '+(b.slack?'yes':'no')+' | Splices: '+(b.splices?'yes':'no')+' | '+(b.notes||''));
+  add('h2','Vendor quotes');
+  for(const q of data.quotes)add('p',[q.vendor,q.ref,q.mode,q.amount?money(Number(q.amount)):'Unpriced',q.qty&&q.mode==='Unit'?'Quoted qty '+q.qty:'',q.scope,q.fileName,q.notes].filter(Boolean).join(' | '));
+  const button=add('button','Print or save PDF');button.addEventListener('click',()=>target.print());
+ }
+ function suggestEmt(){
+  const result=basicEmtSuggestion(catalogue,run.emtSize,run.emtStyle);
+  const selected=result.entries.filter(entry=>!run.lines.some(line=>line.catalogueId===entry.material.id));
+  if(selected.length)patchRun(r=>({...r,lines:[...r.lines,...selected.map(x=>materialLine(x.material,{qty:x.qty,basis:x.basis,notes:x.note||''}))]}));
+  setRecipeIssue(result.issues.join(' ')||(selected.length?'Starter lines added. Confirm counts and add conductors, supports and accessories.':'Those starter lines are already on this draft.'));
+ }
+ async function saveCopy(){
+  if(!createDraft||inFlight.current||qResult.errors.length)return;
+  inFlight.current=true;setSavingCopy(true);setCopyError('');
+  try{setCopy(await createDraft({...data,runs:totals.map(r=>r.run)}));}
+  catch(e){setCopyError(e.message||'Could not make a staging copy. Your beta data is still here.');}
+  finally{inFlight.current=false;setSavingCopy(false);}
+ }
+ async function attachQuote(q,file){
+  if(!file)return;
+  if(file.size>15*1024*1024){setQuoteFileError('Choose a quote file up to 15 MiB.');return;}
+  setQuoteFileError('');
+  try{await betaFile('put',storageKey+':quote:'+q.id,file);patch('quotes',qs=>qs.map(x=>x.id===q.id?{...x,fileName:file.name}:x));}
+  catch(e){setQuoteFileError(e.message||'Could not save the quote attachment in this browser.');}
+ }
+ async function getQuoteFile(q){
+  try{const file=await betaFile('get',storageKey+':quote:'+q.id);if(!file)throw Error('Quote attachment is unavailable in this browser.');
+   const url=URL.createObjectURL(file),a=window.document.createElement('a');a.href=url;a.download=q.fileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
+  }catch(e){setQuoteFileError(e.message||'Could not open the quote attachment.');}
+ }
+ function resetRehearsal(){
+  if(!window.confirm('Clear this browser’s beta rehearsal? This does not change any staging estimate or saved draft.'))return;
+  for(const q of data.quotes){if(q.fileName)betaFile('delete',storageKey+':quote:'+q.id).catch(()=>{});}
+  setData(newWorkspace());setActive('');setTab('Work Items');setCopy(null);setDrawing(false);setUndo(null);setChosen([]);setLastRemoved(null);
+ }
+ return <div className="eb-shell" aria-label="Electrical Beta workspace">
+   <header className="eb-header"><div><small>STAGING REHEARSAL</small><h2>{project} · Electrical Beta</h2><p>Blank beta workspace. Work is saved in this browser only. The original estimate, catalog and quotes are not changed.</p></div>
+    <div><strong>Estimating time {time}</strong> <button type="button" onClick={()=>{const n=Date.now();setNow(n);patch('timer',t=>stepTimer(t,t.started==null,n));}}>{data.timer.started!=null?'Pause':elapsed?'Resume':'Start'}</button> <button type="button" disabled={data.timer.started!=null} onClick={()=>{setNewMinutes(String(Math.round(elapsed/60)));setTimerNote('');setTimerCorrection(v=>!v);}}>Correct time</button> <button type="button" onClick={onClose}>Back to estimate</button></div></header>
+   {timerCorrection&&<div className="eb-row">
+    {input('Total estimating minutes',newMinutes,setNewMinutes,{type:'number',min:0,step:'any'})}{input('Correction note',timerNote,setTimerNote)}
+    <button type="button" disabled={!timerNote.trim()||newMinutes===''||!Number.isFinite(Number(newMinutes))||Number(newMinutes)<0||data.timer.started!=null} onClick={()=>{patch('timer',t=>({...t,ms:Number(newMinutes)*60000,corrections:[...(t.corrections||[]),{before:t.ms,after:Number(newMinutes)*60000,note:timerNote.trim(),at:new Date().toISOString()}]}));setTimerCorrection(false);}}>Save time correction</button>
+   </div>}
+   {err&&<p role="alert">{err}</p>}
+   <nav className="eb-nav" aria-label="Electrical Beta tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
+   {tab==='Work Items'&&<div className="eb-grid">
+    <aside><h3>Work items</h3><div className="eb-row">{kindOptions.map(([k,label])=><button type="button" key={k} onClick={()=>add(k)}>+ {label}</button>)}</div>
+    <button type="button" onClick={()=>{add('conduit');showDrawing(true);}}>Draw a run first</button>
+    {tree()}
+    <ul className="eb-items">{data.runs.filter(r=>!r.groupId||!data.groups.some(g=>g.id===r.groupId)).map(workCard)}</ul>
+    {input('New group name',groupName,setGroupName)} <button type="button" disabled={!groupName.trim()} onClick={addGroup}>{chosen.length?'Group selected':'Add group'}</button> <button type="button" disabled={!undo} onClick={restore}>Undo organization change</button>
+    {lastRemoved&&<button type="button" onClick={()=>{patch('runs',rs=>[...rs,lastRemoved]);setActive(lastRemoved.id);setLastRemoved(null);}}>Restore removed work item</button>}
+    <h3>Shared junction boxes</h3><button type="button" onClick={()=>patch('boxes',x=>[...x,{id:id(),name:'Junction Box '+(x.length+1),notes:'',slack:true,splices:false}])}>+ Junction box</button>
+    {data.boxes.map(b=><div className="eb-box" key={b.id}>
+      {input('Box name',b.name,name=>patch('boxes',xs=>xs.map(x=>x.id===b.id?{...x,name}:x)))}
+      {input('Box scope notes',b.notes,notes=>patch('boxes',xs=>xs.map(x=>x.id===b.id?{...x,notes}:x)))}
+      <label><input type="checkbox" checked={b.slack} onChange={e=>patch('boxes',xs=>xs.map(x=>x.id===b.id?{...x,slack:e.target.checked}:x))}/> Allow wire slack</label>
+      <label><input type="checkbox" checked={b.splices} onChange={e=>patch('boxes',xs=>xs.map(x=>x.id===b.id?{...x,splices:e.target.checked}:x))}/> Include splices</label>
+      <button type="button" onClick={()=>add('conduit',b)}>+ Branch from this box</button>
+    </div>)}</aside>
+    <section><h3>{run?localKey(run):'Create a run to start'}</h3>{run&&<>
+    <div className="eb-row">
+     {input('Work-item name',run.name,name=>runFields({name}),{maxLength:160})}
+     {route&&select('Run type',run.kind,kind=>runFields({kind}),routeOptions)}
+     {select('Move to group',run.groupId,groupId=>arrange(d=>({...d,runs:d.runs.map(r=>r.id===active?{...r,groupId}:r)})),groupOptions)}
+     {select('Link related item',run.relatedId,relatedId=>runFields({relatedId}),[['','None'],...data.runs.filter(r=>r.id!==active).map(r=>[r.id,r.name])])}
+     {route&&<>{input('Start point',run.start,start=>runFields({start}),{disabled:!!run.startBoxId})}
+     {select('Start at box',run.startBoxId,startBoxId=>runFields({startBoxId}),[['','Manual start'],...data.boxes.map(b=>[b.id,b.name])])}
+     {input('End point',run.end,end=>runFields({end}),{disabled:!!run.endBoxId})}
+     {select('End at box',run.endBoxId,endBoxId=>runFields({endBoxId}),[['','Manual end'],...data.boxes.map(b=>[b.id,b.name])])}
+     {input('Carried length (ft)',run.feet,feet=>runFields({feet,lengthSource:'Manual',measurement:null}),{type:'number',min:0,step:'any'})}
+     {input('Conduit or cable size',run.size,size=>runFields({size}))}</>}
+     {counting&&input('Carried device or fixture count',run.count,count=>runFields({count,countSheets:[]}),{type:'number',min:0,step:1})}
+     {input('Scope and notes',run.notes,notes=>runFields({notes}))}
+    </div>
+    {route&&<p>Length basis: {run.lengthSource}{run.measurement?' · '+run.measurement.file+' · page '+run.measurement.page:''}</p>}
+    {route&&run.kind!=='cable'&&<details className="eb-box"><summary>Start with common EMT</summary><div className="eb-row">
+      {select('EMT trade size',run.emtSize,v=>runFields({emtSize:v}),[['','Choose'],['1/2','½ inch'],['3/4','¾ inch'],['1','1 inch']])}
+      {select('Fitting style',run.emtStyle,v=>runFields({emtStyle:v}),[['','Choose'],['SET-SCREW','Set screw'],['COMPRESSION','Compression'],['RAINTIGHT-COMPRESSION','Rain-tight compression']])}
+      <button type="button" onClick={suggestEmt}>Add starter materials</button>
+    </div><p>Use these suggestions for an EMT run with two connector terminations. Review all fittings, fittings already in other assemblies, and conductor counts.</p>{recipeIssue&&<p role="status">{recipeIssue}</p>}</details>}
+    <div className="eb-row">{(route||counting)&&<button type="button" onClick={showDrawing}>{drawing?'Hide drawing':counting?'Count on drawing':'Measure on drawing'}</button>}
+     <button type="button" onClick={()=>{setLastRemoved(run);patch('runs',rs=>rs.filter(r=>r.id!==active));setChosen(xs=>xs.filter(x=>x!==active));setActive('');}}>Remove beta work item</button></div>
+    {counting&&run.countSheets?.length>0&&<p>Drawing counts: {run.countSheets.map(s=>s.file+' page '+s.page+': '+s.points.length).join(' · ')}</p>}
+    {drawing&&<>{drawingNote&&<p role="status">{drawingNote}</p>}<ElectricalBetaDrawing key={run.id} countMode={counting} onCarry={fields=>fields.countEvidence?patchRun(r=>carrySheetCount(r,fields.countEvidence)):runFields(fields)} drawingSources={drawingSources} loadDrawing={loadDrawing}/></>}
+    <h3>Add material</h3>
+    <div className="eb-row">{input('Search staging catalog',query,setQuery)}<button type="button" aria-pressed={std} onClick={()=>setStd(true)}>Standard</button><button type="button" aria-pressed={!std} onClick={()=>setStd(false)}>Full</button></div>
+    <p>{std?'Standard starter set: existing records matched to the catalog rules. Unmatched items remain available in Full.':'Full staging catalog. Limit 60 results per search.'}</p>
+    {materials.length?<ul className="eb-catalog">{materials.map(m=><li key={m.id}><button type="button" onClick={()=>attachMaterial(m)}>+ {m.name}</button> <small>{m.material_code||'Project-only material'} · {m.unit} · {money(m.price)}</small></li>)}</ul>:<p>No matching records.</p>}
+    <div className="eb-row">{input('New project-only material',newName,setNewName)}<button type="button" disabled={!newName.trim()} onClick={()=>{const m={id:id(),betaLocal:true,name:newName.trim(),unit:'EA'};patch('materials',x=>[...x,m]);attachMaterial(m);setNewName('');}}>Create and add</button></div>
+    <div className="eb-table"><table><thead><tr>{['Material','Qty factor','Basis','Unit','Unit cost','Hours/unit','Quote scope tag','Extended','Action'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>
+      {current.rows.map(l=><tr key={l.id}><td>{input('Material name',l.name,name=>patchLine(l.id,{name}))}<small>{l.materialCode||'Project-only'} · {l.source}</small></td>
+       <td>{input('Quantity factor',l.qty,qty=>patchLine(l.id,{qty}),{type:'number',min:0,step:'any'})}</td>
+       <td>{select('Quantity basis',l.basis,basis=>patchLine(l.id,{basis}),[['Fixed','Fixed qty'],['LF','Per run ft'],...(counting?[['Count','Per carried device']]:[])])}</td>
+       <td>{input('Vendor / labor unit',l.unit,unit=>patchLine(l.id,{unit}))}</td>
+       <td>{input('Unit price',l.price,price=>patchLine(l.id,{price,source:'Project override'}),{type:'number',min:0,step:'any'})}</td>
+       <td>{input('Hours per unit',l.hours,hours=>patchLine(l.id,{hours}),{type:'number',min:0,step:'any'})}</td>
+       <td>{input('Scope tag',l.scope,scope=>patchLine(l.id,{scope}))}</td><td>{scopeCovered(l)?'Covered by quote':money(l.material)}</td>
+       <td><button type="button" onClick={()=>patchRun(r=>({...r,lines:r.lines.filter(x=>x.id!==l.id)}))}>Remove</button></td></tr>)}
+    </tbody></table></div>
+    {current.open.length>0&&<p>Still open: {current.open.join(', ')}.</p>}{current.unlabored>0&&<p>{current.unlabored} material line(s) without a usable labor basis.</p>}
+    </>}</section></div>}
+   {tab==='Vendor Quotes'&&<section><h3>Vendor quote intake</h3><p>Use stable comma-separated scope tags (for example, gear-a or fixture-l1). A material line with the same tag keeps its quantity and labor, but its material price is replaced by the carried quote. Reference-only quotes do not add any cost.</p>
+    {quoteFileError&&<p role="alert">{quoteFileError}</p>}
+    <div className="eb-row"><button type="button" onClick={()=>patch('quotes',qs=>[...qs,{id:id(),vendor:'',ref:'',mode:'Package',amount:'',scope:'',qty:'1',notes:''}])}>+ Add Quote</button>
+    <button type="button" disabled={!totals.some(x=>x.review.rows.some(l=>l.scope?.trim()))} onClick={downloadRequest}>Export requested scope to CSV</button></div>
+    {data.quotes.map(q=>{const edit=f=>patch('quotes',qs=>qs.map(x=>x.id===q.id?{...x,...f}:x));return <div className="eb-box eb-row" key={q.id}>
+      {input('Vendor',q.vendor,vendor=>edit({vendor}))}{input('Quote reference',q.ref,ref=>edit({ref}))}{select('Price treatment',q.mode,mode=>edit({mode}),[['Package','Package / line total'],['Unit','Unit price'],['Reference','Reference only']])}
+      {input('Quoted amount',q.amount,amount=>edit({amount}),{type:'number',min:0,step:'any'})}
+      {q.mode==='Unit'&&input('Quoted quantity',q.qty,qty=>edit({qty}),{type:'number',min:0,step:'any'})}
+      {input('Scope tag(s)',q.scope,scope=>edit({scope}))}{input('Quote notes',q.notes,notes=>edit({notes}))}
+      <label>Attach vendor quote<input type="file" accept=".pdf,.xls,.xlsx,.csv,application/pdf" onChange={e=>attachQuote(q,e.currentTarget.files?.[0])}/></label>
+      {q.fileName&&<button type="button" onClick={()=>getQuoteFile(q)}>Download {q.fileName}</button>}
+      <button type="button" onClick={()=>{patch('quotes',qs=>qs.filter(x=>x.id!==q.id));if(q.fileName)betaFile('delete',storageKey+':quote:'+q.id).catch(()=>{});}}>Remove quote</button></div>;})}
+    <p>Carried quotes: {money(qResult.carried)}</p>{qResult.errors.map((e,i)=><p key={i} role="alert">{e}</p>)}
+   </section>}
+   {tab==='Review'&&<section><h3>Internal beta review</h3>
+    <p>Known material outside quotes: {money(rawMaterial)}. Carried quotes: {money(qResult.carried)}. {gap} run or line issue(s). {data.boxes.length} shared box record(s); review box materials separately.</p>
+    <p>This is a review of the beta draft, not a final proposal or a selling total.</p>
+    {qResult.errors.map((e,i)=><p key={i} role="alert">{e}</p>)}
+    <div className="eb-row"><button type="button" onClick={download}>Export review JSON</button>
+     <button type="button" onClick={printReview}>Open print review</button>
+     {createDraft&&<button type="button" disabled={savingCopy||!!copy||qResult.errors.length>0||(!data.runs.length&&!data.quotes.length&&!data.boxes.length)} onClick={saveCopy}>{savingCopy?'Saving…':'Create separate staging estimate draft'}</button>}
+    </div>
+    <p>The staging copy opens in the regular estimator. Copied work remains unpriced where inputs are missing, and excluded from totals until you include it.</p>
+    {copyError&&<p role="alert">{copyError}</p>}
+    {copy&&<div className="eb-box"><p role="status">Created {copy.name}. Your original estimate is unchanged.</p>{copy.open&&<button type="button" onClick={copy.open}>Open staging copy</button>}</div>}
+    {totals.map(({run:r,review:v})=><article className="eb-box" key={r.id}><h4>{r.name}</h4><p>{r.start||'Open'} → {r.end||'Open'} · {r.feet||'Unmeasured'} ft · {r.lengthSource} {r.measurement?'· '+r.measurement.file+' page '+r.measurement.page:''} · {v.laborHours.toFixed(2)} known labor hours</p>
+    {v.open.length>0&&<p>Missing: {v.open.join(', ')}.</p>}<ul>{v.rows.map(l=><li key={l.id}>{l.name} · {l.quantity??'Unresolved'} {l.unit} · {scopeCovered(l)?'Covered by quote':money(l.material)} · {l.laborHours??'Unresolved'} labor hours</li>)}</ul></article>)}
+   </section>}
+ </div>;
+}
