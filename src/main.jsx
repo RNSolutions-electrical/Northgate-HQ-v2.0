@@ -1,3 +1,4 @@
+import {catalogueManifestFor,catalogueAppAvailable,isCatalogueAppRoute} from './modules/catalogue-app/catalogueApp.mjs';
 import React, { lazy, Suspense } from 'react';
 import { estimatorWebAvailable, estimatorManifestFor } from './modules/estimates/app/estimatorApp.mjs';
 import ReactDOM from 'react-dom/client';
@@ -14,9 +15,20 @@ const appEnvironment = validateRuntimeEnvironment(import.meta.env, import.meta.e
 
 if (appEnvironment === 'staging') document.title = '[STAGING] Northgate HQ';
 if (estimatorWebAvailable(appEnvironment,import.meta.env.VITE_ELECTRICAL_BETA)&&/^\/(?:northgate\/)?estimates(?:\/|$)/.test(window.location.pathname)){
-  const link=document.createElement('link');link.rel='manifest';link.href=estimatorManifestFor(appEnvironment).manifestPath;
+  const {manifestPath,manifest}=estimatorManifestFor(appEnvironment);
+  const link=document.createElement('link');link.rel='manifest';link.href=manifestPath;
   link.dataset.estimatorManifest='';document.head.append(link);
+  const icon=document.createElement('link');icon.rel='icon';icon.type='image/png';icon.href=manifest.icons[0].src;document.head.append(icon);
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();window.__hqEstimatorInstallPrompt=event;});
+}
+
+if (catalogueAppAvailable(appEnvironment)&&isCatalogueAppRoute(window.location.pathname)){
+  const {manifestPath,favicon,manifest}=catalogueManifestFor(appEnvironment);
+  const link=document.createElement('link');link.rel='manifest';link.href=manifestPath;link.dataset.catalogueManifest='';document.head.append(link);
+  const icon=document.createElement('link');icon.rel='icon';icon.type='image/svg+xml';icon.href=favicon;document.head.append(icon);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',manifest.theme_color);
+  document.title=manifest.name;
+  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();window.__hqCatalogueInstallPrompt=event;});
 }
 
 if (appEnvironment === 'development') document.title = '[DEVELOPMENT] Northgate HQ';

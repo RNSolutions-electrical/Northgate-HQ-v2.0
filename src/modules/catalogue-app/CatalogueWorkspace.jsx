@@ -1,0 +1,97 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {useAuth,UserButton} from '@clerk/clerk-react';
+import {usePermissions} from '../../hooks/usePermissions.js';
+import {createSupabaseClient} from '../../services/supabaseClient.js';
+import {getSupabaseAccessToken} from '../../services/clerkToken.js';
+import {bindTokenToActor} from '../dwelling-load/sessionSafety.js';
+import {loadCatalogue,catalogueMaterial} from '../estimates/workbench/catalogueService.js';
+import {canEditEstimatorMaterial,prepareEstimatorCatalogueEdit} from '../estimates/workbench/estimatorCatalogueEdit.mjs';
+import EstimatorMaterialCatalogue from '../estimates/workbench/EstimatorMaterialCatalogue.jsx';
+import EstimatorRibbon from '../estimates/workbench/EstimatorRibbon.jsx';
+import RibbonGlyph from '../estimates/workbench/RibbonGlyph.jsx';
+import {canOpenCatalogueApp,catalogueManifestFor} from './catalogueApp.mjs';
+import {WorkspaceLoading} from '../../components/ui/WorkspaceLoading.jsx';
+import './catalogueWorkspace.css';
+
+const environment=import.meta.env.VITE_APP_ENV||'production';
+const scope=catalogueManifestFor(environment).scope;
+const hqRoot=scope.replace(/catalogue\/$/,'');
+const CatalogAction=({action})=><button type="button" className="secondary-button" disabled={action.disabled} aria-pressed={action.pressed} onClick={action.onClick}><RibbonGlyph id={action.id}/>{action.label}</button>;
+
+function CatalogueInstall(){
+ const [help,setHelp]=useState(false),[installed,setInstalled]=useState(()=>window.matchMedia('(display-mode: standalone)').matches);
+ const [pending,setPending]=useState(false);
+ useEffect(()=>{
+  function done(){window.__hqCatalogueInstallPrompt=null;setInstalled(true);}
+  window.addEventListener('appinstalled',done);return()=>window.removeEventListener('appinstalled',done);
+ },[]);
+ if(installed)return null;
+ return <div className="hq-catalogue-install"><button type="button" className="secondary-button" disabled={pending} onClick={async()=>{
+  const prompt=window.__hqCatalogueInstallPrompt;
+  if(!prompt){setHelp(v=>!v);return;}
+  window.__hqCatalogueInstallPrompt=null;setPending(true);
+  try{await prompt.prompt();}catch{setHelp(true);}finally{setPending(false);}
+ }}><RibbonGlyph id="install"/>Install Catalogue App</button>
+ {help&&<p>In Edge or Chrome, open the browser’s app installation menu while on this Catalogue page. The app uses your HQ sign-in and requires internet.</p>}</div>;
+}
+
+function CatalogueBody({permissions,actor,getToken}){
+ const [rows,setRows]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[view,setView]=useState('standard');
+ const live=useRef(false),generation=useRef(0),saveRequest=useRef(null),working=useRef(false),[saving,setSaving]=useState(false);
+ async function authorizedClient(valid){
+  if(!valid())throw Error('The catalogue session changed. Open the Catalogue again.');
+  const token=await getSupabaseAccessToken(bindTokenToActor(getToken,actor,valid));
+  if(!valid())throw Error('The catalogue session changed. Open the Catalogue again.');
+  return createSupabaseClient(token);
+ }
+ async function refresh(){
+  const request=++generation.current,valid=()=>live.current&&generation.current===request;
+  setLoading(true);setError('');
+  try {
+   const next=await loadCatalogue(await authorizedClient(valid));
+   if(valid())setRows(next);
+  }catch(e){if(valid())setError(e?.message||'The catalogue could not be loaded. Try Refresh.');}
+  finally{if(valid())setLoading(false);}
+ }
+ useEffect(()=>{live.current=true;void refresh();return()=>{live.current=false;generation.current++;};},[actor,getToken]);
+ const canEdit=material=>canEditEstimatorMaterial(permissions,false,material,permissions.division);
+ async function save(material,values){
+  if(!canEdit(material)||working.current)throw Error('This catalogue item cannot be edited right now.');
+  working.current=true;setSaving(true);
+  try{
+   const db=await authorizedClient(()=>live.current);
+   const input={p_item_id:material.id,p_division:material.division||permissions.division,p_expected_updated_at:material.updated_at,p_values:prepareEstimatorCatalogueEdit(material,values)};
+   const key=JSON.stringify(input);
+   if(saveRequest.current?.key!==key)saveRequest.current={key,id:crypto.randomUUID()};
+   const {data,error}=await db.rpc('save_full_material_catalogue',{...input,p_request_id:saveRequest.current.id});
+   if(error)throw error;
+   if(!live.current)throw Error('The catalogue session changed. Open it again to see the current item.');
+   const saved=catalogueMaterial(data.item);
+   saveRequest.current=null;
+   setRows(current=>current.map(row=>row.id===saved.id?saved:row));
+   return saved;
+  }finally{working.current=false;if(live.current)setSaving(false);}
+ }
+ const actions=[
+  {id:'refresh',label:'Refresh catalogue',disabled:loading||saving,onClick:refresh},
+  {id:'standard-catalogue',label:'Standard Catalog',pressed:view==='standard',onClick:()=>setView('standard')},
+  {id:'full-catalogue',label:'Full Catalog',pressed:view==='full',onClick:()=>setView('full')},
+ ];
+ return <main className="hq-catalogue-workspace">
+  <header className="hq-catalogue-header"><div><h1>Material Catalogue</h1><p>{environment==='staging'?'STAGING · Test catalogue only':'Northgate HQ · Shared material catalogue'}</p></div><UserButton/></header>
+  <EstimatorRibbon actorId={actor} actions={actions} tabs={[
+   {id:'files',label:'Files',content:<div className="hq-catalogue-commands"><CatalogueInstall/><CatalogAction action={actions[0]}/><a href={hqRoot} target="_blank" rel="noopener noreferrer">Open full HQ</a></div>},
+   {id:'catalog',label:'Catalog',content:<div className="hq-catalogue-commands">{actions.slice(1).map(action=><CatalogAction key={action.id} action={action}/>)}</div>},
+  ]}/>
+  {loading&&<p role="status">Loading catalogue…</p>}{error&&<p role="alert">{error}</p>}
+  {(!loading||rows.length>0)&&(!error||rows.length>0)&&<EstimatorMaterialCatalogue embedded catalogue={rows}
+   initialView={view} requestedView={view} onViewChange={setView} canEditMaterial={canEdit} onEditMaterial={permissions.canEditCatalog?save:undefined}/>}
+ </main>;
+}
+
+export default function CatalogueWorkspace(){
+ const permissions=usePermissions(),{userId,getToken}=useAuth();
+ if(permissions.isLoading)return <WorkspaceLoading centered label="Checking your catalogue access…"/>;
+ if(permissions.error||!userId||!canOpenCatalogueApp(permissions))return <main className="hq-catalogue-workspace"><h1>Material Catalogue</h1><p role="alert">Your account does not have access to this catalogue.</p><a href={hqRoot}>Return to HQ</a></main>;
+ return <CatalogueBody key={userId} actor={userId} permissions={permissions} getToken={getToken}/>;
+}

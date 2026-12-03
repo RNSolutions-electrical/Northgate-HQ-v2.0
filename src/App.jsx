@@ -1,3 +1,4 @@
+import {catalogueAppAvailable,catalogueAppRoute} from './modules/catalogue-app/catalogueApp.mjs';
 import { WorkspaceLoading } from './components/ui/WorkspaceLoading.jsx';
 import { ClerkLoading, SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -7,6 +8,7 @@ import { MODULES } from './modules/registry.js';
 import { lazy, Suspense } from 'react';
 import { LegacyServiceScorecardRedirect } from './modules/service-calls/LegacyServiceScorecardRedirect.jsx';
 const InventoryScanRoute = lazy(() => import('./modules/inventory/InventoryWorkspace.jsx').then(m => ({ default: m.InventoryScanRoute })));
+const CatalogueWorkspace = lazy(() => import('./modules/catalogue-app/CatalogueWorkspace.jsx'));
 const WorkbenchRoute = lazy(() => import('./modules/estimates/workbench/WorkbenchRoute.jsx'));
 
 /**
@@ -21,6 +23,7 @@ export default function App() {
       <ClerkLoading><WorkspaceLoading label="Checking sign-in…" centered /></ClerkLoading>
       <SignedIn>
         <Routes>
+          {catalogueAppAvailable(import.meta.env.VITE_APP_ENV||'production')&&<Route path={catalogueAppRoute} element={<Suspense fallback={<WorkspaceLoading label="Opening Material Catalogue…" />}><CatalogueWorkspace /></Suspense>} />}
           <Route element={<AppLayout />}>
             <Route path="/estimates">
               <Route path="assemblies" element={<Suspense fallback={<WorkspaceLoading label="Opening Assemblies…" />}><WorkbenchRoute libraryOnly /></Suspense>} />

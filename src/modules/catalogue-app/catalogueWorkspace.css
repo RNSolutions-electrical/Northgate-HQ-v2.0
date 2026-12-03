@@ -1,0 +1,8 @@
+.hq-catalogue-workspace{max-width:90rem;margin:0 auto;padding:clamp(.65rem,2vw,1.5rem);color:#203448}
+.hq-catalogue-header{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.9rem}
+.hq-catalogue-header h1{font-size:clamp(1.2rem,2vw,1.65rem);margin:0}
+.hq-catalogue-header p{margin:.24rem 0 0;color:#53667a}
+.hq-catalogue-commands{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem}
+.hq-catalogue-install p{margin:.3rem 0}
+.hq-catalogue-workspace .estimator-catalogue-embedded{margin-top:.8rem;padding:clamp(.55rem,1.5vw,1rem);background:#fff;border:1px solid #d2deea;border-radius:.55rem}
+.hq-catalogue-workspace .estimator-catalogue-embedded .estimator-catalogue-header h2{font-size:1rem}

@@ -3,8 +3,9 @@ import {catalogueFamilies,cataloguePage,materialCatalogueValues,CATALOGUE_PAGE_S
 import './estimatorMaterialCatalogue.css';
 import CatalogueMaterialForm from './CatalogueMaterialForm.jsx';
 
-export default function EstimatorMaterialCatalogue({catalogue=[],initialView='standard',onClose,onUse,canEditMaterial,onEditMaterial,itemLabel,onDialogChange}){
- const [view,setView]=useState(initialView==='full'?'full':'standard');
+export default function EstimatorMaterialCatalogue({catalogue=[],initialView='standard',embedded=false,requestedView,onViewChange,onClose,onUse,canEditMaterial,onEditMaterial,itemLabel,onDialogChange}){
+ const [localView,setLocalView]=useState(initialView==='full'?'full':'standard');
+ const view=requestedView??localView;
  const [query,setQuery]=useState(''),[family,setFamily]=useState(''),[page,setPage]=useState(0);
  const [adding,setAdding]=useState(null),[added,setAdded]=useState(new Set()),[status,setStatus]=useState(''),[error,setError]=useState('');
  const [editing,setEditing]=useState(null),[saving,setSaving]=useState(false),[editError,setEditError]=useState('');
@@ -17,9 +18,10 @@ export default function EstimatorMaterialCatalogue({catalogue=[],initialView='st
  useEffect(()=>{
   const node=dialog.current;
   mounted.current=true;
-  node.showModal();
-  return()=>{mounted.current=false;if(node.open)node.close();};
+  node?.showModal();
+  return()=>{mounted.current=false;if(node?.open)node.close();};
  },[]);
+ useEffect(()=>{setFamily('');setPage(0);},[view]);
  useEffect(()=>{onDialogChange?.(!!adding);return()=>onDialogChange?.(false);},[adding,onDialogChange]);
  function close(){if(!busy.current)onClose?.();}
  function canEdit(material){return !!onEditMaterial&&canEditMaterial?.(material)===true;}
@@ -33,7 +35,7 @@ export default function EstimatorMaterialCatalogue({catalogue=[],initialView='st
   }catch(error){if(mounted.current)setEditError(error?.message||'Could not save the catalogue item.');}
   finally{busy.current=false;if(mounted.current)setSaving(false);}
  }
- function changeView(next){setView(next);setFamily('');setPage(0);}
+ function changeView(next){if(onViewChange)onViewChange(next);else setLocalView(next);}
  async function add(material){
   if(!onUse||busy.current)return;
   busy.current=true;setAdding(material.id);setStatus('');setError('');
@@ -46,14 +48,13 @@ export default function EstimatorMaterialCatalogue({catalogue=[],initialView='st
   }catch(error){if(mounted.current)setError(error?.message||'Could not add the material.');}
   finally{busy.current=false;if(mounted.current)setAdding(null);}
  }
- return <dialog ref={dialog} className="estimator-catalogue-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();e.stopPropagation();if(editing)backToResults();else close();}}>
-  {editing?<><header className="estimator-catalogue-header"><div><h2 id={titleId}>Edit catalogue item</h2><p>{editing.name}</p></div>
+ const content=editing?<><header className="estimator-catalogue-header"><div><h2 id={titleId}>Edit catalogue item</h2><p>{editing.name}</p></div>
    <div className="estimator-catalogue-edit-actions"><button type="button" autoFocus disabled={saving} onClick={backToResults}>Back to results</button>
     {canEdit(editing)&&<button type="submit" form={formId} className="primary-button" disabled={saving}>{saving?'Saving…':'Save catalogue item'}</button>}</div></header>
    {canEdit(editing)?<div className="estimator-catalogue-edit"><CatalogueMaterialForm key={editing.id} material={editing} formId={formId} externalSave stockReview={false} busy={saving} error={editError} onSave={saveEdit}/></div>:<p role="alert">Catalogue edit permission is no longer available.</p>}
   </>:<>
-  <header className="estimator-catalogue-header"><div><h2 id={titleId}>Material Catalogue</h2><p>{onUse?(itemLabel?'Add materials to '+itemLabel+'.':'Add materials to the current work draft.'):'Browse catalogue materials and their saved unit values.'}</p></div>
-   <button type="button" disabled={adding!=null} onClick={close}>Close</button></header>
+  <header className="estimator-catalogue-header"><div><h2 id={titleId}>{embedded?(view==='standard'?'Standard materials':'Full catalogue'):'Material Catalogue'}</h2><p>{onUse?(itemLabel?'Add materials to '+itemLabel+'.':'Add materials to the current work draft.'):'Browse catalogue materials and their saved unit values.'}</p></div>
+   {!embedded&&<button type="button" disabled={adding!=null} onClick={close}>Close</button>}</header>
   <div className="estimator-catalogue-filters">
    <div role="group" aria-label="Catalogue view">
     <button type="button" aria-pressed={view==='standard'} onClick={()=>changeView('standard')}>Standard</button>
@@ -65,8 +66,9 @@ export default function EstimatorMaterialCatalogue({catalogue=[],initialView='st
   <p>{view==='standard'?'Standard shows the electrical starter set. Full searches every available catalogue record.':'Full shows all available catalogue records, including items outside Standard.'}</p>
   {error&&<p role="alert">{error}</p>}
   {status&&<p role="status">{status}</p>}
-  {matches.length>0?<div className="estimator-catalogue-results"><table>
+  {matches.length>0?<div className="estimator-catalogue-results" role="region" aria-label="Scrollable material results" tabIndex={0}><table data-can-add={!!onUse} data-can-edit={!!onEditMaterial}>
    <caption className="estimator-catalogue-sr-only">{view==='standard'?'Standard':'Full'} catalogue search results</caption>
+   <colgroup><col className="catalogue-description-col"/><col className="catalogue-unit-col"/><col className="catalogue-value-col"/><col className="catalogue-value-col"/>{onUse&&<col className="catalogue-action-col"/>}{onEditMaterial&&<col className="catalogue-action-col"/>}</colgroup>
    <thead><tr><th scope="col">Material</th><th scope="col">Unit</th><th scope="col">Unit cost</th><th scope="col">Hours/unit</th>{onUse&&<th scope="col">Draft</th>}{onEditMaterial&&<th scope="col">Catalogue</th>}</tr></thead>
    <tbody>{matches.map(material=>{
     const values=materialCatalogueValues(material);
@@ -81,6 +83,6 @@ export default function EstimatorMaterialCatalogue({catalogue=[],initialView='st
    {matches.length>0&&<span aria-live="polite">Results {page*CATALOGUE_PAGE_SIZE+1}–{page*CATALOGUE_PAGE_SIZE+matches.length}</span>}
    <button type="button" disabled={!hasMore} onClick={()=>setPage(current=>current+1)}>Next</button>
   </footer>}
-  </>}
- </dialog>;
+  </>;
+ return embedded?<section className="estimator-catalogue-embedded" aria-labelledby={titleId}>{content}</section>:<dialog ref={dialog} className="estimator-catalogue-dialog" aria-labelledby={titleId} onCancel={e=>{e.preventDefault();e.stopPropagation();if(editing)backToResults();else close();}}>{content}</dialog>;
 }

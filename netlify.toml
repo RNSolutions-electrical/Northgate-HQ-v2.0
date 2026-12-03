@@ -23,6 +23,16 @@
     Content-Type = "application/manifest+json; charset=utf-8"
 
 [[headers]]
+  for = "/catalogue-app/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json; charset=utf-8"
+
+[[headers]]
+  for = "/northgate/catalogue-app/manifest.webmanifest"
+  [headers.values]
+    Content-Type = "application/manifest+json; charset=utf-8"
+
+[[headers]]
   for = "/northgate/assets/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
@@ -41,6 +51,12 @@
 [[redirects]]
   from = "/northgate/estimator-app/*"
   to = "/estimator-app/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/northgate/catalogue-app/*"
+  to = "/catalogue-app/:splat"
   status = 200
   force = true
 
