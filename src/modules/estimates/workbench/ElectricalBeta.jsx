@@ -365,13 +365,11 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
    return 'Rehearsal draft saved in this browser. Not applied to the estimate.';
   }
  }));
- if(!editorReady)return <section className="eb-shell"><h2>{project} · Assemblies</h2>{renderWorkspaceTools?renderWorkspaceTools({}):workspaceTools}
+ if(!editorReady)return <section className="eb-shell">{!detached&&<h2>Assemblies</h2>}{renderWorkspaceTools?renderWorkspaceTools({}):workspaceTools}
   <p role="status">{lockError||(!syncLocks&&detached)?'This browser could not open a synchronized editor. Use Assemblies in the estimate tab instead.':'Waiting for the other Assemblies editor to close. The estimate tab can stay open; close only its Assemblies panel.'}</p>
   <button type="button" onClick={onClose}>Back to estimate</button></section>;
 
  return <div className="eb-shell" aria-label="Assemblies workspace" data-estimator-surface="assemblies" onBlurCapture={()=>setTimeout(()=>followLatest.current?.(),0)}>
-   <header className="eb-header"><div><small>STAGING REHEARSAL</small><h2>{project} · Assemblies</h2><p>Assembly work stays in drafts until you explicitly include it from Estimate. Saving an assembly copy is a separate Library action.</p></div>
-    <div><strong>Estimating time {time}</strong> <button type="button" onClick={()=>{const n=Date.now();setNow(n);patch('timer',t=>stepTimer(t,t.started==null,n));}}>{data.timer.started!=null?'Pause':elapsed?'Resume':'Start'}</button> <button type="button" disabled={data.timer.started!=null} onClick={()=>{setNewMinutes(String(Math.round(elapsed/60)));setTimerNote('');setTimerCorrection(v=>!v);}}>Correct time</button> <button type="button" onClick={onClose}>Back to estimate</button></div></header>
    {renderWorkspaceTools?renderWorkspaceTools({
     assemblies:assemblyActions,
     tools:<div className="eb-row" role="group" aria-label="Electrical builders">{kindOptions.map(([kind,label])=><button key={kind} type="button" onClick={()=>{add(kind);setTab('Work Items');}}>Build {label}</button>)}</div>,
@@ -381,6 +379,8 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     }:undefined,
     itemLabel:run?.name
    }):workspaceTools}
+   <header className="eb-header"><div>{!detached&&<h2>Assemblies</h2>}<p>Assembly work stays in drafts until you explicitly include it from Estimate. Saving an assembly copy is a separate Library action.</p></div>
+    <div><strong>Estimating time {time}</strong> <button type="button" onClick={()=>{const n=Date.now();setNow(n);patch('timer',t=>stepTimer(t,t.started==null,n));}}>{data.timer.started!=null?'Pause':elapsed?'Resume':'Start'}</button> <button type="button" disabled={data.timer.started!=null} onClick={()=>{setNewMinutes(String(Math.round(elapsed/60)));setTimerNote('');setTimerCorrection(v=>!v);}}>Correct time</button> <button type="button" onClick={onClose}>Back to estimate</button></div></header>
    {timerCorrection&&<div className="eb-row">
     {input('Total estimating minutes',newMinutes,setNewMinutes,{type:'number',min:0,step:'any'})}{input('Correction note',timerNote,setTimerNote)}
     <button type="button" disabled={!timerNote.trim()||newMinutes===''||!Number.isFinite(Number(newMinutes))||Number(newMinutes)<0||data.timer.started!=null} onClick={()=>{patch('timer',t=>({...t,ms:Number(newMinutes)*60000,corrections:[...(t.corrections||[]),{before:t.ms,after:Number(newMinutes)*60000,note:timerNote.trim(),at:new Date().toISOString()}]}));setTimerCorrection(false);}}>Save time correction</button>

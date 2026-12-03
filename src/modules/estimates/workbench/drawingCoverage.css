@@ -58,9 +58,6 @@
 @media(max-width:600px){.coverage-tool-wheel{left:clamp(94px,var(--wheel-x),calc(100% - 94px))}.coverage-tool-wheel>button{transform:translate(-50%,-50%) rotate(var(--wheel-angle)) translateY(-59px) rotate(calc(-1 * var(--wheel-angle)));max-width:76px;white-space:normal}}
 /* The Drawings route owns its workspace; only Legacy uses the package dialog. */
 .estimator-drawings-page{gap:.5rem;min-width:0}
-.estimator-drawings-heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:.25rem .65rem}
-.estimator-drawings-heading h2,.estimator-drawings-heading p{margin:0}
-.estimator-drawings-heading p{color:var(--muted-text,#526277);font-size:.9rem}
 .drawings-library-content{background:#fff;border:1px solid #bdc9d8;border-radius:.4rem;padding:.75rem;margin-block-start:.5rem}
 .drawings-sheet-page .coverage-controls{gap:.3rem;min-width:0}
 .drawings-sheet-page .coverage-group{border-top:1px solid #b7c2d0;padding-top:.28rem}

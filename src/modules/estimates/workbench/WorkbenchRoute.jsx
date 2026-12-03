@@ -73,6 +73,9 @@ function EditorFrame({document,onSave,onApprove,approvedSnapshot,permissions,onD
   style={{display:'block',width:'100%',height:fitViewport&&height?height:'calc(100dvh - 130px)',minHeight:fitViewport?0:620,border:0}}
  >{target&&createPortal(<>{leadingContent}{document.blankSlateVersion===1?<BlankSlateEditor canEditCatalog={permissions.canEditCatalog&&!permissions.personalOnly} initialDocument={document} onSave={onSave} onDirty={onDirty} onExit={onExit} approvedSnapshot={approvedSnapshot} {...handoffProps} readOnly={permissions.personalLocked||(!permissions.canEstimate&&!permissions.personalOnly)}/>:<WorkbenchEditor initialDocument={document} onSave={onSave} onApprove={onApprove} approvedSnapshot={approvedSnapshot} canEditCatalog={permissions.canEditCatalog&&!permissions.personalOnly} canApprove={permissions.canApproveEstimates&&!permissions.personalOnly} readOnly={permissions.personalLocked||(!permissions.canEstimate&&!permissions.personalOnly)} frameWindow={ref.current.contentWindow} onDirty={onDirty} onExit={onExit} onReloadLibrary={onReloadLibrary} libraryOnly={libraryOnly} onArchiveAssembly={onArchiveAssembly} onArchiveEstimate={onArchiveEstimate} onCreateRevision={onCreateRevision} version={version} onOpenOriginal={onOpenOriginal} {...handoffProps}/>}</>,target)}</iframe>;
 }
+function EstimatorPageHeading({panel,jobName}){
+ return <h1 className="estimator-page-heading"><strong>{estimatorPanelLabels[panel]}</strong>{' - '}<span>{jobName}</span></h1>;
+}
 export default function WorkbenchRoute({libraryOnly=false}){
  const location=useLocation(),navigate=useNavigate(),{estimateId}=useParams();
  const inApp=isEstimatorWindow(import.meta.env.VITE_APP_ENV,location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches);
@@ -635,6 +638,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const personalLocked=personalMode&&!['draft','returned','declined'].includes(selected.estimates?.status);
   const officialPending=!personalMode&&selected.estimates?.status==='submitted',officialApproved=!personalMode&&selected.estimates?.status==='approved';
   const betaAvailable=allowBeta;
+  const linkedJobName=associatedJob?.id===handoffs[selected.estimate_id]?.job_id?associatedJob?.name:null;
+  const jobName=linkedJobName?.trim()||document.name?.trim()||'Untitled estimate';
   const workspaceNav=(current='estimate')=>betaAvailable&&<nav className="estimator-workspace-nav estimator-view-choices" aria-label="Estimator views">
    {current==='estimate'?<span aria-current="page">{estimatorPanelLabels.estimate}</span>:<Link to={estimatePath} state={location.state}>{estimatorPanelLabels.estimate}</Link>}
    {current==='assemblies'?<span aria-current="page">{estimatorPanelLabels.assemblies}</span>:globalThis.navigator?.locks?<Link to={assembliesPath} state={location.state}>{estimatorPanelLabels.assemblies}</Link>:<button type="button" onClick={()=>setBetaKey(counterRouteKey)}>{estimatorPanelLabels.assemblies}</button>}
@@ -778,12 +783,13 @@ export default function WorkbenchRoute({libraryOnly=false}){
    renderWorkspaceTools={({assemblies,tools,onUseMaterial,itemLabel})=><EstimatorRibbon workspaceNavigation={workspaceNav('assemblies')} actorId={permissions.userId} catalogue={catalogue} onUseMaterial={onUseMaterial} itemLabel={itemLabel} actions={workspaceFavoriteCommands(workspaceActions,'Beta')}
     tabs={[{id:'files',label:'Files',content:betaTools},{id:'tools',label:'Tools',content:tools},...(assemblies?[{id:'assemblies',label:'Assemblies',content:assemblies}]:[]),{id:'view',label:'View',content:counterPreview}]}/>}
    selectedSharedItemId={linkedSelection.forRole('Beta')?.id} selectedSharedItemToken={linkedSelection.forRole('Beta')?.token} onSelectSharedItem={id=>linkedSelection.select('Beta',id)} sharedItems={sharedItems} publishSharedWork={canSyncShared?publishSharedWork:undefined} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):(options)=>{navigate(drawingsPath,{state:{...location.state,countWorkItemId:options?.workItemId}});return Promise.resolve({level:'opening',message:'Opening Drawings…'});}} onClose={()=>detachedBeta?navigate(estimatePath,{replace:true,state:location.state}):setBetaKey(null)}/></Suspense>;
-  if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack" aria-label="Assemblies view">
+  if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack estimator-assemblies-page" aria-label="Assemblies view">
+   <EstimatorPageHeading panel="assemblies" jobName={jobName}/>
    {error&&<p role="alert">{error}</p>}
    {editor||<p>Assemblies is unavailable for this estimate or account. <Link to={standardPath}>Return to Estimate</Link></p>}
   </section>;
   if(counterDesk)return <section className="workspace-stack estimator-drawings-page" aria-label="Drawings view">
-   <header className="estimator-drawings-heading"><h2>Drawings</h2><p>{document.name||'Untitled estimate'}</p></header>
+   <EstimatorPageHeading panel="drawings" jobName={jobName}/>
    {error&&<p role="alert">{error}</p>}
    {!betaAvailable?<p>Drawings is unavailable for this estimate or account. <Link to={standardPath}>Return to Estimate</Link></p>
     :!deskReady?<><EstimatorRibbon workspaceNavigation={workspaceNav('drawings')} actorId={permissions.userId}/><p>Drawings is already open for this estimate. Close the other Drawings view to continue here.</p></>
@@ -791,6 +797,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   </section>;
   return <section className="workspace-stack">
    {error&&<p role="alert">{error}</p>}
+   {betaAvailable&&<EstimatorPageHeading panel="estimate" jobName={jobName}/>}
    {estimateRibbon}
    {modernSupported&&legacy&&<nav className="estimator-workspace-nav" aria-label="Estimator views"><span aria-current="page">Legacy</span><Link to={standardPath} state={location.state}>Return to Estimate workspace</Link></nav>}
    {betaAvailable&&<ElectricalBetaPreview key={'beta-drafts:'+selectedBetaKey} storageKey={selectedBetaKey}/>}

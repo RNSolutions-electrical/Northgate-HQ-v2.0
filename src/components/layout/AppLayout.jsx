@@ -1,4 +1,4 @@
-import {estimatorPanel,estimatorPanelLabels,isEstimatorWindow} from '../../modules/estimates/app/estimatorApp.mjs';
+import {isEstimatorWindow} from '../../modules/estimates/app/estimatorApp.mjs';
 import '../../modules/estimates/app/estimator-app.css';
 import { WorkspaceLoading } from '../ui/WorkspaceLoading.jsx';
 import {toolForPath} from '../../modules/toolAvailability.js';
@@ -88,9 +88,10 @@ export function AppLayout() {
   }
 
   if(isEstimatorWindow(import.meta.env.VITE_APP_ENV,location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches)){
-    const title=estimatorPanelLabels[estimatorPanel(location.search)];
-    return <main><header className="est-app-head"><strong>Northgate Estimator · {title}</strong><small>STAGING · Test data only</small></header>
-      <div className="est-app-content"><ToolAvailabilityGate permissions={permissions}><Outlet context={{setInventoryReviewCount,setJobsNavState,setEstimatesNavVisible,setDocumentsNavCounts}} /></ToolAvailabilityGate></div></main>;
+    const directory=/^\/estimates\/?$/.test(location.pathname);
+    return <main>{directory&&<header className="est-app-head"><strong>Northgate Estimator</strong><small>STAGING · Test data only</small></header>}
+      <div className="est-app-content"><ToolAvailabilityGate permissions={permissions}><Outlet context={{setInventoryReviewCount,setJobsNavState,setEstimatesNavVisible,setDocumentsNavCounts}} /></ToolAvailabilityGate></div>
+      {!directory&&<footer className="est-app-footer">STAGING · Test data only</footer>}</main>;
   }
   const visibleModules = permittedModules(permissions);
   const modules = MODULES.filter(module=>isModulePermitted(module,permissions) && (visibleModules.some(visible=>visible.key===module.key)||developerPreviewKey===module.key));

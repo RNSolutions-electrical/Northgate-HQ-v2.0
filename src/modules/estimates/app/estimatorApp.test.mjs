@@ -83,3 +83,10 @@ test('workspace switches are inside the common View tab alongside each view’s 
  assert.match(ribbon,/id:'view',label:'View',\s*content:<>\{workspaceNavigation\}\{viewTab\?\.content\}<\/>/);
  assert.doesNotMatch(ribbon,/estimator-workspace-navigation/);
 });
+
+test('Estimate, Assemblies and Drawings share one tool-first heading and job name',()=>{
+ const route=readFileSync(new URL('../workbench/WorkbenchRoute.jsx',import.meta.url),'utf8');
+ assert.match(route,/\{estimatorPanelLabels\[panel\]\}<\/strong>\{' - '\}<span>\{jobName\}/);
+ assert.match(route,/linkedJobName\?\.trim\(\)\|\|document.name\?\.trim\(\)/);
+ for(const panel of ['estimate','assemblies','drawings'])assert.ok(route.includes('<EstimatorPageHeading panel="'+panel+'" jobName={jobName}/>'));
+});
