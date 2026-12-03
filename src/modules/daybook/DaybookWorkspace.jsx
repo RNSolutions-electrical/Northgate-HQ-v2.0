@@ -1,3 +1,4 @@
+import DaybookDoorPanel from './DaybookDoorPanel.jsx';
 import {useNavigate} from 'react-router-dom';
 import {bindTokenToActor} from '../dwelling-load/sessionSafety.js';
 import {useToolAvailability} from '../../hooks/useToolAvailability.jsx';
@@ -132,6 +133,8 @@ function DaybookSession({permissions}) {
    </details>
   </header>
   {error&&<p role="alert">{error}</p>}
+  {import.meta.env.VITE_APP_ENV==='staging'&&loaded&&!accessBlocked&&
+   <DaybookDoorPanel onPrepare={row=>send('prepare-door-request',{title:row.title,beneficiary:row.beneficiary})}/>}
   {restore&&<section role="dialog" aria-label="Restore Daybook backup" style={{border:'2px solid #b58a30',padding:20,margin:12}}>
    <h2>Restore {restore.filename}?</h2><p>{daybookAccess(state.current).canManageNorthgate?'This replaces your personal workspace and the shared Northgate pilot workspace.':'This replaces only your personal workspace. Shared Northgate data in the backup is not imported.'} The server saves a separate pre-restore snapshot atomically before replacing anything. Your original standalone browser data is never touched.</p>
    {dirty&&<p>Save your current unsaved edits to HQ first so they are included in the pre-restore snapshot.</p>}

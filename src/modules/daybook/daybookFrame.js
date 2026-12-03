@@ -39,6 +39,18 @@ window.addEventListener('message', event => {
    hidden.clear();contactId=null;$('printArea').innerHTML='';$('modalBody').innerHTML='';closeModal();render();hqReady=true;document.body.style.visibility='visible';
    $('saveStatus').textContent='HQ workspace loaded';
   }
+  if(event.data.type==='prepare-door-request'&&hqWallEnabled&&hqReady){
+   const item=event.data.data;
+   if(typeof item?.title!=='string')return;
+   page='tasks';render();eventEditor(null,today(),'','task');
+   const form=$('modalBody').querySelector('form');
+   const personal=db.calendars.find(c=>c.id==='personal')||db.calendars.find(c=>c.id!=='northgate');
+   if(personal)form.elements.namedItem('calendar').value=personal.id;
+   form.elements.namedItem('title').value=item.title;
+   form.elements.namedItem('wallTitle').value=item.title;
+   const recipient=form.elements.namedItem('wallBeneficiary');
+   if(recipient)recipient.value=typeof item.beneficiary==='string'?item.beneficiary:'';
+  }
   if(event.data.type==='saved') $('saveStatus').textContent='Saved to HQ';
  } catch(error){parent.postMessage({channel:'hq-daybook',type:'error',message:error.message},'*');}
 });

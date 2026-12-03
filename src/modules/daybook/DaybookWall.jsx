@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ClerkLoading, RedirectToSignIn, SignedIn, SignedOut, useAuth } from '@clerk/clerk-react';
+import {useHref} from 'react-router-dom';
+import {qrImage,requestUrl} from './daybookDoor.mjs';
 import { withSupabaseTokenRetry } from '../../services/supabaseClient.js';
 import './daybook-wall.css';
 
@@ -18,6 +20,7 @@ function AuthenticatedWall() {
 }
 
 function Wall({userId, getToken}) {
+ const doorPath=useHref('/daybook/request');
  const token = useRef(getToken);
  token.current=getToken;
  const [snapshot, setSnapshot]=useState(null);
@@ -37,15 +40,19 @@ function Wall({userId, getToken}) {
     generation++;controller.abort();setSnapshot(null);setStatus('Can’t reach Daybook. Reconnecting…');
    },10000);
    try {
-    const {data,error}=await withSupabaseTokenRetry((...args)=>token.current(...args),async client=>{
+    const {data,door}=await withSupabaseTokenRetry((...args)=>token.current(...args),async client=>{
      if(signal.aborted) throw Error('Refresh ended');
-     const result=await client.rpc('get_daybook_wall_view').abortSignal(signal);
+     const [result,requestList]=await Promise.all([
+      client.rpc('get_daybook_wall_view').abortSignal(signal),
+      client.rpc('get_daybook_door_requests',{p_wall:true}).abortSignal(signal),
+     ]);
      if(result.error) throw result.error;
-     return result;
+     if(requestList.error) throw requestList.error;
+     return {data:result.data,door:requestList.data};
     });
-    if(error||!Array.isArray(data)) throw Error('Wall unavailable');
+    if(!Array.isArray(data)||!Array.isArray(door?.requests)) throw Error('Wall unavailable');
     if(active&&generation===current) {
-     setSnapshot({cards:data, time:new Date()});setStatus('');
+     setSnapshot({cards:[...door.requests.map(row=>({...row,lane:'request',door:true})),...data],code:door.code,time:new Date()});setStatus('');
     }
    } catch {
     if(active&&generation===current) {setSnapshot(null);setStatus('Wall View unavailable. Checking again…');}
@@ -70,10 +77,12 @@ function Wall({userId, getToken}) {
   };
  },[userId]);
 
+ const publicUrl=requestUrl(doorPath,window.location.origin,snapshot?.code);
  return <main className="wall-page">
   <header className="wall-heading">
    <div><p className="wall-kicker">Daybook · Staging</p><h1>Workload board</h1></div>
    <div className="wall-controls">
+    {publicUrl&&<div className="door-code"><img alt="Scan to add a request, no sign-in" src={qrImage(publicUrl)}/><strong>Scan to add a request</strong><small>No sign-in</small></div>}
     <span role="status">{snapshot ? 'Updated '+snapshot.time.toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) : status}</span>
     {document.fullscreenEnabled&&<button type="button" onClick={()=>{const change=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();change?.catch(()=>{});}}>Toggle fullscreen</button>}
    </div>
@@ -83,8 +92,8 @@ function Wall({userId, getToken}) {
    return <section className={'wall-lane wall-'+lane} key={lane}>
     <h2>{label} <span>{cards.length}</span></h2>
     {cards.length?<ul>{cards.map((card,index)=><li key={index}>
-     <h3>{card.title}</h3>
-     <p>{[card.priority&&'P'+card.priority,card.owner||(lane==='request'?'Unassigned':null),card.due&&'Due '+card.due].filter(Boolean).join(' · ')}</p>
+     <h3>{card.title}</h3>{card.door&&<small>Door request</small>}
+     <p>{[card.priority&&'P'+card.priority,card.owner?'Owner: '+card.owner:(lane==='request'?'Unassigned':null),card.beneficiary&&'For: '+card.beneficiary,card.due&&'Due '+card.due].filter(Boolean).join(' · ')}</p>
     </li>)}</ul>:<p>No cards in this column.</p>}
    </section>;
   })}</div>}

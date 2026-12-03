@@ -29,18 +29,23 @@ const basename =
     ? normalizedBasePath
     : undefined;
 
+const DoorForm = lazy(() => import('./modules/daybook/DaybookDoorForm.jsx'));
 const Wall = lazy(() => import('./modules/daybook/DaybookWall.jsx'));
 const routes = [{ path: '*', element: <App /> }];
 if (appEnvironment === 'staging') routes.unshift({
   path: '/daybook/wall',
   element: <Suspense fallback={<p>Opening Daybook Wall View…</p>}><Wall /></Suspense>,
 });
+if(appEnvironment === 'staging') routes.unshift({
+  path: '/daybook/request',
+  element: <Suspense fallback={<p>Opening request form…</p>}><DoorForm /></Suspense>,
+});
 const router = createBrowserRouter(routes, { basename });
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <ClerkProvider publishableKey={clerkPublishableKey}>
-      <RouterProvider router={router} />
-    </ClerkProvider>
+    {appEnvironment === 'staging' && (currentPath.replace(/\/$/,'') === (basename || '')+'/daybook/request')
+      ? <RouterProvider router={router} />
+      : <ClerkProvider publishableKey={clerkPublishableKey}><RouterProvider router={router} /></ClerkProvider>}
   </React.StrictMode>,
 );

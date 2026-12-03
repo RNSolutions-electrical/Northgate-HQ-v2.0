@@ -8,9 +8,9 @@ test('Wall navigation is stage-only and adjacent to to-dos',()=>{
  assert.match(main,/appEnvironment === 'staging'\) routes\.unshift\(\{\s*path: '\/daybook\/wall'/);
  assert.match(file('./DaybookWorkspace.jsx'),/navigate\('\/daybook\/wall'\)/);
 });
-test('Wall reads only its own endpoint, repolls, and clears on loss of access',()=>{
+test('Wall reads only its display endpoints, repolls, and clears on loss of access',()=>{
  const wall=file('./DaybookWall.jsx');
- assert.deepEqual([...wall.matchAll(/\.rpc\('([^']+)'\)/g)].map(x=>x[1]),['get_daybook_wall_view']);
+ assert.deepEqual([...wall.matchAll(/\.rpc\('([^']+)'(?:,|\))/g)].map(x=>x[1]),['get_daybook_wall_view','get_daybook_door_requests']);
  assert.match(wall,/intervalMs = 30000/);
  assert.match(wall,/visibilitychange/);
  assert.match(wall,/key=\{userId\}/);

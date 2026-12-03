@@ -145,6 +145,7 @@ function wallTaskFields(e){
  <label>Column<select name="wallLane"><option value="request">New Requests</option><option value="committed" ${w.lane==='committed'?'selected':''}>Committed</option></select></label>
  <label>Priority<select name="wallPriority"><option value="">Not set</option>${[1,2,3].map(n=>`<option value="${n}" ${w.priority===n?'selected':''}>P${n}</option>`).join('')}</select></label>
  ${field('wallOwner','Owner to display',w.owner||'','text',false,'maxlength="60"')}
+ ${field('wallBeneficiary','Who it’s for (optional)',w.beneficiary||'','text',false,'maxlength="60"')}
  ${field('wallDue','Due date to display',w.due||'','date')}</div></fieldset>`;
 }
 function commitEvent(ev,id){
@@ -155,12 +156,12 @@ function commitEvent(ev,id){
  if(e.time&&e.start===e.end&&e.endTime<=e.time)return toast('End time must be later. Use the next end date for overnight events.');
  if(typeof hqWallEnabled!=='undefined'&&hqWallEnabled){
   const show=f.has('wallShow'),title=String(f.get('wallTitle')||'').trim();
-  for(const key of ['wallShow','wallTitle','wallLane','wallPriority','wallOwner','wallDue'])delete e[key];
+  for(const key of ['wallShow','wallTitle','wallLane','wallPriority','wallOwner','wallBeneficiary','wallDue'])delete e[key];
   if(show){
    if(e.kind!=='task'||e.calendar==='northgate')return toast('Choose a to-do on one of your own calendars for Wall View.');
    if(!title)return toast('Enter the title you want displayed on the wall.');
    const pri=Number(f.get('wallPriority')),lane=f.get('wallLane')==='committed'?'committed':'request';
-   e.wall={show:true,title:title.slice(0,120),lane,priority:[1,2,3].includes(pri)?pri:null,owner:String(f.get('wallOwner')||'').trim().slice(0,60),due:String(f.get('wallDue')||'')};
+   e.wall={show:true,title:title.slice(0,120),lane,priority:[1,2,3].includes(pri)?pri:null,owner:String(f.get('wallOwner')||'').trim().slice(0,60),beneficiary:String(f.get('wallBeneficiary')||'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,60),due:String(f.get('wallDue')||'')};
   }
  }else if(id){const prior=db.events.find(x=>x.id===id);if(prior?.wall)e.wall=prior.wall;}
  e.id=id||uid();upsert('events',e);closeModal();save();
