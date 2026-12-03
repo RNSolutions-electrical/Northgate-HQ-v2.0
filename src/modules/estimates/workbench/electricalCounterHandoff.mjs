@@ -53,6 +53,6 @@ export function requestCounter(key,{onUpdate,signal,workItemId}={},Channel=globa
    }
    receiver=[...offers][0];bus.postMessage({kind:'activate',...request,receiver,workItemId:workId(workItemId)});
   },PROBE_MS);
-  finalTimer=setTimeout(()=>finish('fallback','The counter didn’t confirm it was ready. Check Estimate Packages in the other tab.'),LIFETIME_MS-50);
+  finalTimer=setTimeout(()=>finish('fallback','The counter didn’t confirm it was ready. Check the Drawings window.'),LIFETIME_MS-50);
  });
 }

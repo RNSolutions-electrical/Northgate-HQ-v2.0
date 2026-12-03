@@ -19,7 +19,7 @@ export default function ResourceRunPicker({line,drawingCounts,itemNames,locked,o
    <option value="">Choose a saved run</option>
    {runs.map(row=><option key={row.id} value={row.id}>R{row.number} · {row.feet} LF · {itemNames.get(row.item)||'Other work item'} · {row.location}</option>)}
   </select></label>
-  {!runs.length&&<small>Save a linear run in Drawing Coverage first.</small>}
+  {!runs.length&&<small>Save a linear run in Drawings first.</small>}
   {run&&<label>Lengths per run <input inputMode="decimal" size="6" value={multiplier} disabled={locked} onChange={e=>setFactor(e.target.value)}/></label>}
   <button type="button" disabled={locked||!run||!validMultiplier} onClick={()=>onAttach(run,pkg,multiplier)}>{link?'Update drawing length':'Use drawing length'}</button>
   {link&&<button type="button" disabled={locked} onClick={()=>{onDetach();setSelection('');setFactor(null);}}>Remove link, keep footage</button>}

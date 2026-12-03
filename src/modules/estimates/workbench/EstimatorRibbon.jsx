@@ -11,7 +11,7 @@ export function workspaceFavoriteCommands(workspace,role){
 }
 
 export default function EstimatorRibbon({actorId,preferences:sharedPreferences,setPreferences:setSharedPreferences,
- drawingSettings=false,tabs=[],actions=[],catalogue,onUseMaterial,itemLabel,children}){
+ drawingSettings=false,tabs=[],actions=[],catalogue,onUseMaterial,itemLabel,children,workspaceNavigation}){
  const [localPreferences,setLocalPreferences]=useDrawingCoveragePreferences(sharedPreferences?null:actorId);
  const preferences=sharedPreferences||localPreferences,setPreferences=setSharedPreferences||setLocalPreferences;
  const [catalogueView,setCatalogueView]=useState(null);
@@ -30,8 +30,9 @@ export default function EstimatorRibbon({actorId,preferences:sharedPreferences,s
   <details key={t.id} open={t.id==='files'&&drawingSettings}><summary>{t.label}</summary>{t.content}</details>
  )}</div>;
  return <>
+  {workspaceNavigation&&<div className="estimator-workspace-navigation">{workspaceNavigation}</div>}
   <DrawingCoverageRibbon drawingSettings={drawingSettings} preferences={preferences} setPreferences={setPreferences}
-   tabs={available} actions={[...actions,...catalogueActions]} fallback={fallback} initialTab={drawingSettings?'tools':'files'}/>
+   tabs={available} actions={[...actions,...catalogueActions]} fallback={fallback} initialTab="files"/>
   {children}
   {catalogueView&&<EstimatorMaterialCatalogue catalogue={catalogue} initialView={catalogueView} itemLabel={itemLabel}
    onClose={()=>setCatalogueView(null)} onUse={onUseMaterial}/>}

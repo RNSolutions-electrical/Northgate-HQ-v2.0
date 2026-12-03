@@ -25,3 +25,5 @@
 .estimator-classic-tools>details[open]{flex-basis:100%}
 .estimator-classic-tools summary{cursor:pointer;font-weight:600}
 .estimator-classic-tools .coverage-toolbar{margin-block:.2rem}
+
+.estimator-workspace-navigation{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .5rem;margin-block:0 .3rem;min-width:0}

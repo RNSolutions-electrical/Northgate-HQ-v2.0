@@ -32,7 +32,7 @@ export function useDrawingCoveragePreferences(actorId){
  return [prefs,setPreferences];
 }
 
-export default function DrawingCoverageRibbon({preferences,setPreferences,tabs=[],actions=[],fallback=null,children,drawingSettings=true,initialTab='tools'}){
+export default function DrawingCoverageRibbon({preferences,setPreferences,tabs=[],actions=[],fallback=null,children,drawingSettings=true,initialTab='files'}){
  const [active,setActive]=useState(initialTab),[settingsOpen,setSettingsOpen]=useState(false);
  const collapsed=preferences.ribbonCollapsed;
  const uid=useId(),panelId=id=>uid+'-panel-'+id;

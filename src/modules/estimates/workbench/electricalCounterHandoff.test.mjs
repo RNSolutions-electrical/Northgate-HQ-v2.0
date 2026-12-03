@@ -59,6 +59,6 @@ test('Count uses standard drawing coverage without creating marks or applying es
  assert.match(pkg,/<EstimateDrawingCoverage[^\n]+preferCount=\{preferCount\}/);
  const effect=drawing.slice(drawing.indexOf('const handledCounter='),drawing.indexOf('const counts='));
  assert.match(effect,/setMode\('count'\)/);
- assert.match(effect,/path.length\|\|calibrating/);
+ assert.match(effect,/path.length\|\|\w+(?:\|\|\w+)*\|\|calibrating|path.length\|\|calibrating/);
  assert.doesNotMatch(effect,/setFile|setPage|setHistory|save\(|applyTotals|onCreateWorkItem\s*\(/);
 });

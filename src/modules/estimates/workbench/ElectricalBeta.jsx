@@ -45,7 +45,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
    const reply=await onCountDrawing({workItemId,signal:controller.signal,onUpdate:setCounterStatus});
    if(!controller.signal.aborted)setCounterStatus(reply.message);
   }catch(error){
-   if(!controller.signal.aborted)setCounterStatus(error?.message||'Open Drawing Coverage and choose a work item to count.');
+   if(!controller.signal.aborted)setCounterStatus(error?.message||'Open Drawings and choose a work item to count.');
   }finally{
    counterAbort.current=null;if(!controller.signal.aborted)setCounterBusy(false);
   }
@@ -89,8 +89,8 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     if(!existing||existing.draft)confirmedDrafts.current.add(candidate.id);
     if(!existing&&activeSelection.current===candidate.id)registeredSelection.current=candidate.id;
     patch('runs',rows=>rows.map(r=>r.id===candidate.id?{...r,sharedName:name}:r));
-    setSharedStatus('Work item linked. Ready in Drawing Coverage.');return result;
-   }).catch(error=>{setSharedStatus(error.message||'Could not sync the work item. Your Beta draft is retained.');throw error;})
+    setSharedStatus('Work item linked. Ready in Drawings.');return result;
+   }).catch(error=>{setSharedStatus(error.message||'Could not sync the work item. Your assembly draft is retained.');throw error;})
    .finally(()=>pendingNames.current.delete(candidate.id));
   pendingNames.current.set(candidate.id,{name,promise});
   return promise;
@@ -136,7 +136,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
      patch('runs',rows=>rows.map(r=>r.id===change.id?{...r,sharedMaterialSignature:change.signature}:r));
     }catch(error){
      ok=false;materialFailures.current.set(change.id,change.signature);
-     errors.push(error?.message||'Could not sync Beta materials to Estimate.');
+     errors.push(error?.message||'Could not sync assembly materials to Estimate.');
     }
    }
    setMaterialStatus({ok,text:ok?'Materials synced to Estimate work drafts, not included in pricing.':[...new Set(errors)].join(' ')});
@@ -162,7 +162,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   if(target===active){queuedExternal.current=null;setSelectionHint(false);return;}
   if(!sharedItems.some(item=>item.id===target))return;
   const focus=window.document.activeElement;
-  const editing=focus?.matches?.('input:not([type="button"]):not([type="checkbox"]), textarea, select')&&focus.closest('[aria-label="Electrical Beta workspace"]');
+  const editing=focus?.matches?.('input:not([type="button"]):not([type="checkbox"]), textarea, select')&&focus.closest('[data-estimator-surface="assemblies"]');
   if(drawing||assemblyOpen||editing||newName.trim()||groupName.trim()||(timerCorrection&&timerNote.trim())){
    setSelectionHint(true);return;
   }
@@ -241,12 +241,12 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=window.document.createElement('a');a.href=url;a.download='electrical-beta-quote-request.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
  }
  function printReview(){
-  const target=window.open('','_blank');if(!target){setCopyError('Allow a pop-up to print the beta review.');return;}
+  const target=window.open('','_blank');if(!target){setCopyError('Allow a pop-up to print the assembly review.');return;}
   target.opener=null;
-  const d=target.document;d.title=project+' · Electrical Beta review';
+  const d=target.document;d.title=project+' · Assemblies review';
   const style=d.createElement('style');style.textContent='body{font:14px system-ui,sans-serif;margin:32px;color:#15263a} section{break-inside:avoid;border-top:1px solid #b5c2ce;margin:12px 0} h1,h2,h3{margin:12px 0 6px}@media print{body{margin:0}button{display:none}}';d.head.append(style);
   const add=(tag,value,to=d.body)=>{const el=d.createElement(tag);el.textContent=value;to.append(el);return el;};
-  add('h1',project+' · Electrical Beta review');
+  add('h1',project+' · Assemblies review');
   add('p','Internal staging draft. This is not a proposal. Incomplete values are not zero.');
   add('p','Known material outside quotes: '+money(rawMaterial)+' | Carried quotes: '+money(qResult.carried)+' | Active estimating time: '+time);
   add('h2','Unresolved and exclusions');
@@ -284,8 +284,8 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   return true;
  }
  function useAssembly(assembly){
-  if(!writer.current)throw Error('Select a Beta work draft first.');
-  if(run&&activeSelection.current!==run.id)throw Error('Select a Beta work draft first.');
+  if(!writer.current)throw Error('Select a work draft in Assemblies first.');
+  if(run&&activeSelection.current!==run.id)throw Error('Select a work draft in Assemblies first.');
   if(shared&&!shared.draft)throw Error('Open a new work draft before adding assembly resources.');
   const destination=assemblySource||{},base=assemblyDocument||{};
   const rates=(item)=>[item.laborRateOverride??base.rate,item.blankSlateHardRate??base.blankSlateHardRate??base.rate,item.materialMarkupOverride??base.materialMarkup??0].map(Number);
@@ -295,7 +295,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   if(!run){
    const next={...newRun(shared?.id??id(),'custom'),name:shared?.name||String(assembly.name||'Assembly').slice(0,160),lines:resources};
    patch('runs',rows=>[...rows,next]);pickBetaItem(next.id);
-   setAssemblyStatus('Created a Beta draft from '+assembly.name+'. Nothing was included in estimate totals.');
+   setAssemblyStatus('Created an assembly draft from '+assembly.name+'. Nothing was included in estimate totals.');
    return true;
   }
   patch('runs',rows=>rows.map(target=>target.id===run.id?{...target,lines:[...target.lines,...resources]}:target));
@@ -304,7 +304,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  }
  const assemblyActions=(loadAssemblies||recipeClient)&&<DrawingAssemblyActions key={'assembly:'+active} item={assemblyItem} document={assemblyDocument} loadAssemblies={loadAssemblies}
   recipeClient={recipeClient} recipeDivision={recipeDivision} onUse={useAssembly} canApply={(!shared||shared.draft)&&(!onUseAssemblyAsNew||!!run||!!shared)}
-  useLabel={run||shared?'Add resources to work draft':'Use as a new Beta draft'} onUseAsNew={onUseAssemblyAsNew?useAsNewAssembly:undefined} onDialogChange={setAssemblyOpen}/>;
+  useLabel={run||shared?'Add resources to work draft':'Use as a new assembly draft'} onUseAsNew={onUseAssemblyAsNew?useAsNewAssembly:undefined} onDialogChange={setAssemblyOpen}/>;
  function suggestEmt(){
   const result=basicEmtSuggestion(catalogue,run.emtSize,run.emtStyle);
   const selected=result.entries.filter(entry=>!run.lines.some(line=>line.catalogueId===entry.material.id));
@@ -315,7 +315,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   if(!createDraft||inFlight.current||qResult.errors.length)return;
   inFlight.current=true;setSavingCopy(true);setCopyError('');
   try{setCopy(await createDraft({...data,runs:totals.map(r=>r.run)}));}
-  catch(e){setCopyError(e.message||'Could not make a staging copy. Your beta data is still here.');}
+  catch(e){setCopyError(e.message||'Could not make a staging copy. Your assembly data is still here.');}
   finally{inFlight.current=false;setSavingCopy(false);}
  }
  async function attachQuote(q,file){
@@ -333,44 +333,44 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   }catch(e){setQuoteFileError(e.message||'Could not open the quote attachment.');}
  }
  function resetRehearsal(){
-  if(!window.confirm('Clear this browser’s beta rehearsal? This does not change any staging estimate or saved draft.'))return;
+  if(!window.confirm('Clear this browser’s assembly rehearsal? This does not change any staging estimate or saved draft.'))return;
   for(const q of data.quotes){if(q.fileName)betaFile('delete',storageKey+':quote:'+q.id).catch(()=>{});}
   setData(newWorkspace());pickBetaItem('');setTab('Work Items');setCopy(null);setDrawing(false);setUndo(null);setChosen([]);setLastRemoved(null);
  }
  useImperativeHandle(workspaceRef,()=>({
   refreshBlocker(){
-   if(pendingNames.current.size||attachmentWrites.current||inFlight.current||counterAbort.current||materialSweep.current||materialQueued.current)return 'Wait for Beta to finish its current operation.';
-   if(draftWriteFailed.current)return 'Beta draft is still in memory. Save it or export the review before refreshing.';
-   if(assemblyOpen||newName.trim()||groupName.trim()||(timerCorrection&&timerNote.trim()))return 'Finish or clear the open Beta form first.';
+   if(pendingNames.current.size||attachmentWrites.current||inFlight.current||counterAbort.current||materialSweep.current||materialQueued.current)return 'Wait for Assemblies to finish its current operation.';
+   if(draftWriteFailed.current)return 'The assembly draft is still in memory. Save it or export the review before refreshing.';
+   if(assemblyOpen||newName.trim()||groupName.trim()||(timerCorrection&&timerNote.trim()))return 'Finish or clear the open Assemblies form first.';
    return betaDrawingRef.current?.refreshBlocker?.()||'';
   },
   async saveWorkspace(){
-   if(!writer.current)throw Error('This Beta window is waiting for the editing lock.');
+   if(!writer.current)throw Error('This Assemblies window is waiting for the other window to release editing.');
    if(assemblyOpen)throw Error('Finish or close the assembly dialog before saving.');
-   if(attachmentWrites.current||inFlight.current)throw Error('Wait for the Beta attachment or staging copy to finish.');
+   if(attachmentWrites.current||inFlight.current)throw Error('Wait for the attachment or staging copy to finish in Assemblies.');
    let failedName=false;
    const names=await Promise.allSettled([...pendingNames.current.values()].map(entry=>entry.promise));
    failedName=names.some(result=>result.status==='rejected');
-   if(!writer.current)throw Error('Beta was closed before the draft could save.');
+   if(!writer.current)throw Error('The Assemblies window closed before the draft could save.');
    try{
     localStorage.setItem(storageKey,JSON.stringify(latest.current));
     draftWriteFailed.current=false;
     window.dispatchEvent(new CustomEvent(betaChanged,{detail:storageKey}));setErr('');
    }catch{
     draftWriteFailed.current=true;
-    throw Error('Beta draft is still in memory. Export the review before closing.');
+    throw Error('The assembly draft is still in memory. Export the review before closing.');
    }
-   if(failedName)throw Error('Beta draft saved in this browser, but a work-item name did not sync.');
-   if(!await flushMaterials(true))throw Error('Beta draft saved in this browser, but some materials did not sync. Check Beta for details.');
+   if(failedName)throw Error('The assembly draft saved in this browser, but a work-item name did not sync.');
+   if(!await flushMaterials(true))throw Error('The assembly draft saved in this browser, but some materials did not sync. Check Assemblies for details.');
    return 'Rehearsal draft saved in this browser. Not applied to the estimate.';
   }
  }));
- if(!editorReady)return <section className="eb-shell"><h2>{project} · Electrical Beta</h2>{workspaceTools}
-  <p role="status">{lockError||(!syncLocks&&detached)?'This browser could not open a synchronized editor. Use Electrical Beta in the estimate tab instead.':'Waiting for the other Electrical Beta editor to close. The estimate tab can stay open; close only its Beta panel.'}</p>
+ if(!editorReady)return <section className="eb-shell"><h2>{project} · Assemblies</h2>{renderWorkspaceTools?renderWorkspaceTools({}):workspaceTools}
+  <p role="status">{lockError||(!syncLocks&&detached)?'This browser could not open a synchronized editor. Use Assemblies in the estimate tab instead.':'Waiting for the other Assemblies editor to close. The estimate tab can stay open; close only its Assemblies panel.'}</p>
   <button type="button" onClick={onClose}>Back to estimate</button></section>;
 
- return <div className="eb-shell" aria-label="Electrical Beta workspace" onBlurCapture={()=>setTimeout(()=>followLatest.current?.(),0)}>
-   <header className="eb-header"><div><small>STAGING REHEARSAL</small><h2>{project} · Electrical Beta</h2><p>Beta work stays in drafts until you explicitly include it from Estimate. Saving an assembly copy is a separate Library action.</p></div>
+ return <div className="eb-shell" aria-label="Assemblies workspace" data-estimator-surface="assemblies" onBlurCapture={()=>setTimeout(()=>followLatest.current?.(),0)}>
+   <header className="eb-header"><div><small>STAGING REHEARSAL</small><h2>{project} · Assemblies</h2><p>Assembly work stays in drafts until you explicitly include it from Estimate. Saving an assembly copy is a separate Library action.</p></div>
     <div><strong>Estimating time {time}</strong> <button type="button" onClick={()=>{const n=Date.now();setNow(n);patch('timer',t=>stepTimer(t,t.started==null,n));}}>{data.timer.started!=null?'Pause':elapsed?'Resume':'Start'}</button> <button type="button" disabled={data.timer.started!=null} onClick={()=>{setNewMinutes(String(Math.round(elapsed/60)));setTimerNote('');setTimerCorrection(v=>!v);}}>Correct time</button> <button type="button" onClick={onClose}>Back to estimate</button></div></header>
    {renderWorkspaceTools?renderWorkspaceTools({
     assemblies:assemblyActions,
@@ -386,16 +386,16 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     <button type="button" disabled={!timerNote.trim()||newMinutes===''||!Number.isFinite(Number(newMinutes))||Number(newMinutes)<0||data.timer.started!=null} onClick={()=>{patch('timer',t=>({...t,ms:Number(newMinutes)*60000,corrections:[...(t.corrections||[]),{before:t.ms,after:Number(newMinutes)*60000,note:timerNote.trim(),at:new Date().toISOString()}]}));setTimerCorrection(false);}}>Save time correction</button>
    </div>}
    {err&&<p role="alert">{err}</p>}
-   <nav className="eb-nav" aria-label="Electrical Beta tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{onCountDrawing&&<button type="button" onClick={countDrawing} disabled={counterBusy}>Count</button>}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
+   <nav className="eb-nav" aria-label="Assemblies tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{onCountDrawing&&<button type="button" onClick={countDrawing} disabled={counterBusy}>Count</button>}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
    {counterStatus&&<p role="status">{counterStatus}</p>}
    {sharedStatus&&<p role="status">{sharedStatus}</p>}
    {materialStatus&&<p role={materialStatus.ok?'status':'alert'}>{materialStatus.text}</p>}
-   {selectionHint&&<p role="status">Another screen selected a work item. Finish the current Beta input or close its drawing to follow it.</p>}
+   {selectionHint&&<p role="status">Another screen selected a work item. Finish your current edit or close the drawing to follow that selection.</p>}
    {tab==='Work Items'&&<div className="eb-grid">
     <aside><h3>Work items</h3><div className="eb-row">{kindOptions.map(([k,label])=><button type="button" key={k} onClick={()=>add(k)}>+ {label}</button>)}</div>
     <button type="button" onClick={()=>{add('conduit');showDrawing(true);}}>Draw a run first</button>
     {tree()}
-    {sharedItems.some(i=>!data.runs.some(r=>r.id===i.id))&&<details open><summary>Work items from Estimate &amp; Drawing Coverage</summary>
+    {sharedItems.some(i=>!data.runs.some(r=>r.id===i.id))&&<details open><summary>Work items from Estimate &amp; Drawings</summary>
      <ul className="eb-items">{sharedItems.filter(i=>!data.runs.some(r=>r.id===i.id)).map(i=><li key={i.id}><button type="button" aria-pressed={active===i.id} onClick={()=>openSharedItem(i)}>{i.name}</button><small>{i.draft?' Draft':' Included'}</small></li>)}</ul>
     </details>}
     <ul className="eb-items">{data.runs.filter(r=>!r.groupId||!data.groups.some(g=>g.id===r.groupId)).map(workCard)}</ul>
@@ -410,9 +410,9 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
       <button type="button" onClick={()=>add('conduit',b)}>+ Branch from this box</button>
     </div>)}</aside>
     <section><h3>{run?localKey(run):shared?shared.name:'Create a run to start'}</h3>
-    {!run&&shared&&<><p>Selected in Estimate or Drawing Coverage.</p>
+    {!run&&shared&&<><p>Selected in Estimate or Drawings.</p>
      {estimateMaterials.length>0&&<ul>{estimateMaterials.map(l=><li key={l.id}>{l.name} · {l.qty===''?'Quantity unresolved':l.qty+' '+l.unit}</li>)}</ul>}
-     <button type="button" onClick={()=>openSharedItem(shared)}>Start Beta details</button>
+     <button type="button" onClick={()=>openSharedItem(shared)}>Start assembly details</button>
     </>}
     {!renderWorkspaceTools&&assemblyActions}
     {assemblyStatus&&<p role="status">{assemblyStatus}</p>}
@@ -422,7 +422,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
      {input('Work-item name',run.name,name=>runFields({name}),{maxLength:160,readOnly:!!shared&&!shared.draft,
       onBlur:()=>commitWorkName(run),onKeyDown:event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur();}}})}
      {publishSharedWork&&(!shared||shared.draft)&&<button type="button" onClick={()=>commitWorkName(run)} disabled={!run.name.trim()||shared?.name===run.name}>Save name &amp; sync</button>}
-     {shared&&<small>Linked to Estimate and Drawing Coverage{shared.draft?' (draft)':''}</small>}
+     {shared&&<small>Linked to Estimate and Drawings{shared.draft?' (draft)':''}</small>}
 
      {route&&select('Run type',run.kind,kind=>runFields({kind}),routeOptions)}
      {select('Move to group',run.groupId,groupId=>arrange(d=>({...d,runs:d.runs.map(r=>r.id===active?{...r,groupId}:r)})),groupOptions)}
@@ -443,8 +443,8 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
       <button type="button" onClick={suggestEmt}>Add starter materials</button>
     </div><p>Use these suggestions for an EMT run with two connector terminations. Review all fittings, fittings already in other assemblies, and conductor counts.</p>{recipeIssue&&<p role="status">{recipeIssue}</p>}</details>}
     <div className="eb-row">{route&&<button type="button" onClick={showDrawing}>{drawing?'Hide drawing':'Measure on drawing'}</button>}
-     <button type="button" onClick={()=>{setLastRemoved(run);patch('runs',rs=>rs.filter(r=>r.id!==active));setChosen(xs=>xs.filter(x=>x!==active));pickBetaItem('');}}>Remove beta work item</button></div>
-    {counting&&<p>{detached?'Uses the existing drawing counter in your estimate tab.':'Uses the existing drawing counter in Estimate Packages.'} Drawing marks and quantities stay in Estimate Packages until you choose how to carry them.</p>}
+     <button type="button" onClick={()=>{setLastRemoved(run);patch('runs',rs=>rs.filter(r=>r.id!==active));setChosen(xs=>xs.filter(x=>x!==active));pickBetaItem('');}}>Remove assembly work item</button></div>
+    {counting&&<p>Use Drawings to count. Marks and quantities stay there until you choose how to carry them.</p>}
     {counting&&run.countSheets?.length>0&&<p>Drawing counts: {run.countSheets.map(s=>s.file+' page '+s.page+': '+s.points.length).join(' · ')}</p>}
     {drawing&&<>{drawingNote&&<p role="status">{drawingNote}</p>}<ElectricalBetaDrawing key={run.id} workspaceRef={betaDrawingRef} onCarry={runFields} drawingSources={drawingSources} loadDrawing={loadDrawing}/></>}
     <h3>Add material</h3>
@@ -466,7 +466,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
        <td>{l.priceNotApplicable?'N/A':money(l.price===''?null:l.price)}</td><td>{l.hoursNotApplicable?'N/A':l.hours===''||l.hours==null?'Unresolved':l.hours}</td>
        <td>—</td><td>See Estimate</td><td>Edit in Estimate</td></tr>)}
     </tbody></table></div>
-    {estimateMaterials.length>0&&<p>Estimate material rows are shown for reference; they aren’t copied into Beta rehearsal calculations.</p>}
+    {estimateMaterials.length>0&&<p>Estimate material rows are shown for reference; they aren’t copied into assembly rehearsal calculations.</p>}
     {current.open.length>0&&<p>Still open: {current.open.join(', ')}.</p>}{current.unlabored>0&&<p>{current.unlabored} material line(s) without a usable labor basis.</p>}
     </>}</section></div>}
    {tab==='Vendor Quotes'&&<section><h3>Vendor quote intake</h3><p>Use stable comma-separated scope tags (for example, gear-a or fixture-l1). A material line with the same tag keeps its quantity and labor, but its material price is replaced by the carried quote. Reference-only quotes do not add any cost.</p>
@@ -483,9 +483,9 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
       <button type="button" onClick={()=>{patch('quotes',qs=>qs.filter(x=>x.id!==q.id));if(q.fileName)betaFile('delete',storageKey+':quote:'+q.id).catch(()=>{});}}>Remove quote</button></div>;})}
     <p>Carried quotes: {money(qResult.carried)}</p>{qResult.errors.map((e,i)=><p key={i} role="alert">{e}</p>)}
    </section>}
-   {tab==='Review'&&<section><h3>Internal beta review</h3>
+   {tab==='Review'&&<section><h3>Internal assembly review</h3>
     <p>Known material outside quotes: {money(rawMaterial)}. Carried quotes: {money(qResult.carried)}. {gap} run or line issue(s). {data.boxes.length} shared box record(s); review box materials separately.</p>
-    <p>This is a review of the beta draft, not a final proposal or a selling total.</p>
+    <p>This is a review of the assembly draft, not a final proposal or a selling total.</p>
     {qResult.errors.map((e,i)=><p key={i} role="alert">{e}</p>)}
     <div className="eb-row"><button type="button" onClick={download}>Export review JSON</button>
      <button type="button" onClick={printReview}>Open print review</button>

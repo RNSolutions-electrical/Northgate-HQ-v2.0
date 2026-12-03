@@ -1,3 +1,4 @@
+import EstimatorRibbon,{workspaceFavoriteCommands} from './EstimatorRibbon.jsx';
 import {useImperativeHandle} from 'react';
 import {useUser} from '@clerk/clerk-react';
 import EstimateDrawingCoverage from './EstimateDrawingCoverage.jsx';
@@ -20,7 +21,7 @@ function downloadBlob(blob,name){
  const url=URL.createObjectURL(blob),link=document.createElement('a');
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export default function EstimatePackageDialog({assemblyTools,catalogue,workspaceActions,client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest,desk=false,onCountPreview,workspaceRef,workspaceTools,resume,readPosition,reopenCoverage=false,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem}){
+export default function EstimatePackageDialog({assemblyTools,catalogue,workspaceActions,client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest,desk=false,onCountPreview,workspaceRef,workspaceTools,resume,readPosition,reopenCoverage=false,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,workspaceNavigation,modern=true}){
  const dialog=useRef(null),coverageActions=useRef(null),{user}=useUser();
  async function getGeneratedBy(db){
   if(!user?.id)throw Error('Sign in before generating a drawing PDF.');
@@ -163,9 +164,11 @@ export default function EstimatePackageDialog({assemblyTools,catalogue,workspace
   if(!(coverageDirty||blocker)||window.confirm('Close without saving drawing marks or finishing the current action?')){onRememberPosition?.(null);onClose();}
  }
  return <dialog ref={dialog} className={[coverage?'estimate-coverage-dialog':'',desk?'est-counter-desk':''].filter(Boolean).join(' ')} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  {coverage?<EstimateDrawingCoverage catalogue={catalogue} workspaceActions={workspaceActions} assemblyTools={assemblyTools} actorId={user?.id} key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;onRememberPosition?.(null);setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} onCountPreview={onCountPreview} workspaceRef={coverageActions} workspaceTools={workspaceTools} selectedSharedItemId={selectedSharedItemId} selectedSharedItemToken={selectedSharedItemToken} onSelectSharedItem={onSelectSharedItem} resume={activePosition} onRememberPosition={onRememberPosition} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount&&!counterRequest?.workItemId?null:counterRequest}/>:<>
-  <h2 id="estimate-package-title">Estimate packages</h2>
-  {workspaceTools}
+  {coverage?<EstimateDrawingCoverage modern={modern} workspaceNavigation={workspaceNavigation} catalogue={catalogue} workspaceActions={workspaceActions} assemblyTools={assemblyTools} actorId={user?.id} key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;onRememberPosition?.(null);setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} onCountPreview={onCountPreview} workspaceRef={coverageActions} workspaceTools={workspaceTools} selectedSharedItemId={selectedSharedItemId} selectedSharedItemToken={selectedSharedItemToken} onSelectSharedItem={onSelectSharedItem} resume={activePosition} onRememberPosition={onRememberPosition} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount&&!counterRequest?.workItemId?null:counterRequest}/>:<>
+  <h2 id="estimate-package-title">{modern?'Drawings':'Estimate packages'}</h2>
+  {modern?<EstimatorRibbon workspaceNavigation={workspaceNavigation} actorId={user?.id} catalogue={catalogue}
+   tabs={[{id:'files',label:'Files',content:workspaceTools}]} actions={workspaceFavoriteCommands(workspaceActions,'Counter')}/>
+   :<>{workspaceNavigation&&<div className="estimator-workspace-navigation">{workspaceNavigation}</div>}{workspaceTools}</>}
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>
    <legend>Add drawings</legend>
@@ -195,7 +198,7 @@ export default function EstimatePackageDialog({assemblyTools,catalogue,workspace
    <p>{entry.files[0]?.drawingsOnly?'Drawings only · ':''}{new Date(entry.completed_at).toLocaleString()} · Version {entry.estimate_version} · Saved state {entry.save_revision} · {entry.files.length} drawing {entry.files.length===1?'file':'files'}</p>
    <button type="button" disabled={busy} onClick={()=>download(entry,'customer')}>{entry.files[0]?.drawingsOnly?'Download stamped drawings ZIP':'Download customer ZIP'}</button>
    <button type="button" disabled={busy} onClick={()=>download(entry,'internal')}>Download internal ZIP</button>
-   <button type="button" disabled={busy} onClick={()=>{openCoverage(entry,counterPrompt);setCounterPrompt(false);setStatus('');}}>Open drawing coverage</button>
+   <button type="button" disabled={busy} onClick={()=>{openCoverage(entry,counterPrompt);setCounterPrompt(false);setStatus('');}}>Open drawings</button>
   </div>):<p>No saved packages for this estimate version.</p>}
   </>}
   {!coverage&&<p><button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button></p>}

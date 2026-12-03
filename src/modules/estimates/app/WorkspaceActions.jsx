@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {connectWorkspaceActions} from './workspaceActions.mjs';
+const viewLabel=role=>({Estimate:'Estimate',Beta:'Assemblies',Counter:'Drawings'})[role]||role;
 const resultKey=key=>key+':workspace-refresh-result';
 function previousResult(key){
  try{const text=sessionStorage.getItem(resultKey(key));sessionStorage.removeItem(resultKey(key));return text||'';}catch{return '';}
@@ -29,7 +30,7 @@ export function useWorkspaceActions(key,getViews){
      window.location.reload();
     },120);
    }
-  }])),onRemote:(role,result)=>setState(previous=>previous.busy?previous:{...result,message:role+': '+result.message})});
+  }])),onRemote:(role,result)=>setState(previous=>previous.busy?previous:{...result,message:viewLabel(role)+': '+result.message})});
   connection.current=bus;
   return()=>{clearTimeout(timer);bus.close();if(connection.current===bus)connection.current=null;};
  },[key]);
@@ -42,7 +43,7 @@ export function useWorkspaceActions(key,getViews){
 }
 export default function WorkspaceActions({role,actions}){
  const {state,run}=actions;
- return <div className="est-window-actions" style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',paddingBlock:4}} role="group" aria-label={role+' save and refresh'}>
+ return <div className="est-window-actions" style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',paddingBlock:4}} role="group" aria-label={viewLabel(role)+' save and refresh'}>
   <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'save',false)}>Save</button>
   <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'save',true)}>Save All</button>
   <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'refresh',false)}>Refresh</button>

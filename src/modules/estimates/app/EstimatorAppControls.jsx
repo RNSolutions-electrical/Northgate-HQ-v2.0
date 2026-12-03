@@ -19,7 +19,7 @@ export function EstimatorInstall(){
   if(!prompt){setHelp(x=>!x);return;}
   try {await prompt.prompt();} catch {setHelp(true);}
   window.__hqEstimatorInstallPrompt=null;setPrompt(null);
- }}>Install Estimator App</button>{help&&<p>In Edge or Chrome, use the install icon in the address bar or the browser menu and choose <strong>Install this site as an app</strong>. The test app uses your existing staging sign-in.</p>}</div>;
+ }}>Install Estimator App</button>{help&&<p>In Edge or Chrome, use the install icon in the address bar or the browser menu and choose <strong>Install this site as an app</strong>. The app uses your existing staging sign-in.</p>}</div>;
 }
 
 export function CounterPreview({storageKey}){
@@ -47,7 +47,7 @@ export function CounterPreview({storageKey}){
   <div id={previewId}>
   {visible&&<div className="est-count-preview" role="status">
   {data ? (data.item ? <><strong>{data.item}: {data.quantity} counted</strong>{data.sheet&&' · '+data.sheet} · {data.dirty?'Unsaved drawing marks':'Drawing count'} · not applied to pricing</>
-    : <>Drawing counter connected. Choose a work item in the Counter window.</>) : <>No drawing counter connected.</>}
+    : <>Drawings connected. Choose a work item in the Drawings window.</>) : <>No drawing counter connected.</>}
   </div>}
   </div>
  </div>;
