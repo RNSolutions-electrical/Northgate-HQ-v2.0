@@ -48,14 +48,17 @@
 .takeoff-row-title .takeoff-isolate{text-align:start;overflow-wrap:anywhere;font-size:.86rem;font-weight:700;flex:1;background:transparent;color:#174c88}
 .takeoff-inline-editor .coverage-toolbar{align-items:flex-start;justify-content:flex-start}
 @media(max-width:690px){.drawing-totals-sidebar{width:min(79%,20rem);min-width:0}}
-.coverage-tool-wheel{position:absolute;z-index:3;left:clamp(119px,var(--wheel-x),calc(100% - 119px));top:clamp(93px,var(--wheel-y),calc(100% - 93px));width:0;height:0;touch-action:manipulation;color:#172a42}
-.coverage-tool-wheel button{position:absolute;left:0;top:0;margin:0;min-height:30px;min-width:40px;border:1px solid #7892af;border-radius:6px;color:#182d48;background:#f7faff;padding:.25rem .4rem;font-size:.74rem;line-height:1.12;white-space:nowrap;box-shadow:0 2px 7px #0c1c3b55;cursor:pointer}
-.coverage-tool-wheel>button{transform:translate(-50%,-50%) rotate(var(--wheel-angle)) translateY(-70px) rotate(calc(-1 * var(--wheel-angle)))}
+.coverage-tool-wheel{position:absolute;z-index:3;touch-action:manipulation;color:#172a42;pointer-events:none;cursor:default}
+.coverage-tool-wheel button{box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:.22rem;margin:0;border:1px solid #7892af;border-radius:6px;color:#182d48;background:#f7faff;padding:.2rem .35rem;font-size:.75rem;line-height:1.1;white-space:normal;box-shadow:0 2px 7px #0c1c3b55;cursor:pointer;pointer-events:auto}
+.coverage-tool-wheel:not([data-compact=true])>button{position:absolute;width:112px;height:38px}
+.coverage-tool-wheel button .estimator-ribbon-glyph{flex:none}
 .coverage-tool-wheel button[aria-pressed=true]{background:#234675;color:#fff}
 .coverage-tool-wheel button:disabled{color:#526478;background:#e4ebf4;cursor:default}
-.coverage-tool-wheel-center button{transform:translate(-50%,-50%);border-radius:50%;min-width:32px;font-size:1rem}
+.coverage-tool-wheel-center button{width:34px;height:34px;border-radius:50%;font-size:1rem}
+.coverage-tool-wheel:not([data-compact=true]) .coverage-tool-wheel-center button{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .coverage-tool-wheel button:focus-visible{outline:2px solid #308afa;outline-offset:2px}
-@media(max-width:600px){.coverage-tool-wheel{left:clamp(94px,var(--wheel-x),calc(100% - 94px))}.coverage-tool-wheel>button{transform:translate(-50%,-50%) rotate(var(--wheel-angle)) translateY(-59px) rotate(calc(-1 * var(--wheel-angle)));max-width:76px;white-space:normal}}
+.coverage-tool-wheel[data-compact=true]{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;padding:6px;border-radius:8px;background:#243141}
+.coverage-tool-wheel[data-compact=true]>button{flex:none;min-height:38px}
 /* The Drawings route owns its workspace; only Legacy uses the package dialog. */
 .estimator-drawings-page{gap:.5rem;min-width:0}
 .drawings-library-content{background:#fff;border:1px solid #bdc9d8;border-radius:.4rem;padding:.75rem;margin-block-start:.5rem}

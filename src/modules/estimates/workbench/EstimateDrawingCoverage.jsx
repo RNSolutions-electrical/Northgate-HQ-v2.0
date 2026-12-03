@@ -10,9 +10,11 @@ import {isLinearWorkItem} from './drawingCoverage.mjs';
 import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem,numberRuns,runChoices,runMidpoint,nearestRun,translateRun} from './linearTakeoff.mjs';
 import React,{useEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
+import {drawingKeyboardDelta,drawingWheelLayout} from './drawingControls.mjs';
 import {shouldPanDrawGesture,markAtDrawingPoint} from './drawingMarkInteraction.mjs';
 import {counterPending} from './electricalCounterHandoff.mjs';
 const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter'],['linear','Linear Takeoff'],['select-run','Select run']];
+const markLabel=m=>({marker:'Counter',linear:'Run',highlight:'Highlight',rectangle:'Coverage box'})[m.kind]||'Mark';
 const read = r=>{if(r.error)throw Error(r.error.message);return r.data;};
 const startView={x:0,y:0,scale:1};
 const unchanged={markerShape:'',markerSize:'',color:'',item:''};
@@ -57,8 +59,8 @@ function overlay(mark,dims,number,selected,screenScale=1){
    <text className="coverage-count-label" x="5" y="-4" fontSize="12" strokeWidth="3">R{mark.runNumber}</text>
   </g>}
  </g>;}
- if(mark.kind==='rectangle')return <rect key={mark.id} x={Math.min(ax,bx)} y={Math.min(ay,by)} width={Math.abs(ax-bx)} height={Math.abs(ay-by)} stroke={c} strokeWidth="2" fill={c} fillOpacity=".10" vectorEffect="non-scaling-stroke"/>;
- return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
+ if(mark.kind==='rectangle')return <rect key={mark.id} x={Math.min(ax,bx)} y={Math.min(ay,by)} width={Math.abs(ax-bx)} height={Math.abs(ay-by)} stroke={selected?'#1479f5':c} strokeWidth={selected?4:2} fill={c} fillOpacity=".10" vectorEffect="non-scaling-stroke"/>;
+ return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={selected?'#1479f5':c} strokeOpacity={selected ? .8 : .38} strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
 export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspaceActions,actorId,client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,workspaceNavigation,pageView=false,modern=true}){
@@ -67,6 +69,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
  const {file:resumeFile,page:resumePage}=drawingStartPage(entry.files,resume);
  const [item,setItem]=useState(()=>work.some(w=>w.id===resume?.item)?resume.item:preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(resumeFile),[page,setPage]=useState(resumePage),[mode,setMode]=useState((resume?.mode==='count'||preferCount)&&!readOnly?'count':'pan'),[color,setColor]=useState(preferences.defaultColor||COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
+ const [noteId,setNoteId]=useState('');
  const [movingCounter,setMovingCounter]=useState('');
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
  const [style,setStyle]=useState(()=>counterStyle({markerShape:preferences.defaultCounterShape,markerSize:preferences.defaultCounterSize}));
@@ -185,7 +188,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  const counts=countsFor(marks,item,file,page);
  const visible=filterSheetMarks(marks,file,page,filter?item:undefined);
  const localMarks=visible.filter(m=>m.item===item);
- const removableNotes=localMarks.filter(m=>m.kind!=='marker'&&m.kind!=='linear');
+ const pickedNote=mode==='select'&&visible.find(m=>m.id===noteId&&(m.kind==='rectangle'||m.kind==='highlight'));
  const selectedSet=new Set(selectedIds);
  const selected=mode==='select'?(groupEdit?marks:visible).filter(m=>m.kind==='marker'&&selectedSet.has(m.id)):[];
  const hasUnavailableSource=selected.some(m=>!work.some(w=>w.id===m.item));
@@ -271,20 +274,18 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  // to toolbar height (e.g., selecting a counter) must not reset pan or zoom.
  useEffect(()=>{if(dims)fit();},[dims]);
  useEffect(()=>{
-  const el=pane.current,dialog=el.closest('dialog'),owner=el.ownerDocument;
-  function wheel(e){if(!stage.current)return;e.preventDefault();zoom(Math.exp(-Math.max(-90,Math.min(90,e.deltaY))*.0045),e.clientX,e.clientY);}
+  const el=pane.current,owner=el.ownerDocument;
+  function wheel(e){if(!stage.current||e.target.closest?.('[data-drawing-wheel]'))return;e.preventDefault();zoom(Math.exp(-Math.max(-90,Math.min(90,e.deltaY))*.0045),e.clientX,e.clientY);}
   function keyboard(e){
-   if(!dialog?.open||!dialog.matches(':modal')||e.defaultPrevented||!el.isConnected)return;
-   const active=owner.activeElement;
-   if(active?.closest('[data-drawing-wheel], .coverage-ribbon-popover'))return;
-   if((active?.closest('dialog')&&active.closest('dialog')!==dialog)||(e.target?.closest?.('dialog')&&e.target.closest('dialog')!==dialog))return;
-   const d=navigationDelta(e);if(d){e.preventDefault();move(...d);}
+   if(!stage.current||!canvas.current)return;
+   const d=drawingKeyboardDelta(e,el,navigationDelta);if(d){e.preventDefault();move(...d);}
   }
   function releaseField(e){
-   if(!dialog?.open||!dialog.matches(':modal')||el.contains(e.target))return;
-   if(e.target?.closest?.('button,input,textarea,select,label,a,[contenteditable],[role="textbox"],[tabindex]')&&e.target!==dialog)return;
-   if(e.target?.closest?.('dialog')&&e.target.closest('dialog')!==dialog)return;
-   el.focus({preventScroll:true});
+   const root=el.closest('.coverage-controls');
+   if(el.contains(e.target)||!root?.contains(e.target))return;
+   if(e.target?.closest?.('button,input,textarea,select,label,a,[contenteditable],[role="textbox"],[tabindex],.coverage-ribbon-popover'))return;
+   const modal=owner.querySelector('dialog:modal');
+   if(!modal||modal===el.closest('dialog'))el.focus({preventScroll:true});
   }
   el.addEventListener('wheel',wheel,{passive:false});
   owner.addEventListener('keydown',keyboard);
@@ -309,9 +310,9 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   setStatus('');
  }
  function historyStep(type){
-  setHistory(h=>changeMarkHistory(h,type));leaveRun();setStatus('');pane.current?.focus({preventScroll:true});
+  setHistory(h=>changeMarkHistory(h,type));clearSelection();leaveRun();setStatus('');pane.current?.focus({preventScroll:true});
  }
- function clearSelection(){setSelectedIds([]);setBatch(unchanged);setMovingCounter('');}
+ function clearSelection(){setNoteId('');setSelectedIds([]);setBatch(unchanged);setMovingCounter('');}
  function selectItemCounters(id){
   const ids=workItemCounterIds(marks,id);
   if(!ids.length||busy||unfinished())return;
@@ -319,7 +320,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   setStatus('Selected '+ids.length+' '+(ids.length===1?'counter':'counters')+' for this work item across the drawing set.');
  }
  function pickCounter(id,additive=false){
-  setMovingCounter('');setSelectedIds(ids=>toggleCounterSelection(ids,id,additive));setBatch(unchanged);
+  setNoteId('');setMovingCounter('');setSelectedIds(ids=>toggleCounterSelection(ids,id,additive));setBatch(unchanged);
  }
  function editSelection(){
   if(!mutable||!modified)return;
@@ -402,13 +403,15 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
       setStatus('Counter repositioned. Save drawing marks to keep the move.');
      }
      setMovingCounter('');
-    }else pickCounter(nearestCounter(visible,...xy,stage.current.getBoundingClientRect(),sequence),multi||e.shiftKey);
+    }else if(modern)selectDrawingMark(xy,multi||e.shiftKey);
+    else pickCounter(nearestCounter(visible,...xy,stage.current.getBoundingClientRect(),sequence),multi||e.shiftKey);
    }
    return;
   }
   if(g.kind==='select-run'){
    if(!g.far&&travel<=6){
     if(movingRun)moveRun(g.point);
+    else if(modern&&!groupEdit)selectDrawingMark(xy,e.shiftKey);
     else focusRun(nearestRun(visible,...xy,stage.current.getBoundingClientRect()),!!groupEdit);
    }
    return;
@@ -541,7 +544,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   clearSelection();leaveRun();setGroupEdit('');setWheel(null);setMode(id);
  };
  const disabledMode=id=>id==='linear'?!item||busy:!['pan','select','select-run'].includes(id)&&(!mutable||!item||id==='count'&&isLinearWorkItem(active));
- const modeActions=MODES.map(([id,label])=>({id,label,onClick:()=>setTool(id),disabled:disabledMode(id),pressed:mode===id}));
+ const modeActions=MODES.filter(([id])=>!modern||id!=='select-run').map(([id,label])=>({id,label:modern&&id==='select'?'Select':label,onClick:()=>setTool(id),disabled:disabledMode(id),pressed:mode===id||(modern&&id==='select'&&mode==='select-run')}));
  const selectItemAction={id:'item-counters',label:'Select all item counters',disabled:!active||!counts.total||busy||!!unfinished(),onClick:()=>selectItemCounters(item)};
  const totalAction={id:'totals',label:showTotals?'Hide takeoff totals':'Show takeoff totals',onClick:()=>showTotals?closeTotals():setShowTotals(true),pressed:showTotals};
  const fitAction={id:'fit',label:'Fit drawing',onClick:fit,disabled:!dims};
@@ -549,10 +552,14 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  const undoAction={id:'undo',label:'Undo',disabled:!mutable||(!history.past.length&&!path.length)||!!annotation,onClick:()=>path.length?undoTracePoint():historyStep('undo')};
  const redoAction={id:'redo',label:'Redo',disabled:!mutable||!history.future.length||!!path.length,onClick:()=>historyStep('redo')};
  const actionButton=a=><button key={a.id} type="button" aria-pressed={a.pressed} disabled={a.disabled} onClick={a.onClick}><RibbonGlyph id={a.id}/>{a.label}</button>;
- const toolControls=showModes=><div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
-  {showModes&&modeActions.map(actionButton)}
-  {[undoAction,redoAction].map(actionButton)}
-  {(!modern||removableNotes.length>0)&&<label>{modern?'Remove annotation':'Remove mark'} <select disabled={!mutable||!(modern?removableNotes:localMarks).length||!!path.length} value="" onChange={e=>{if(!e.target.value)return;change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">{modern?'Choose annotation':'Choose mark'}</option>{(modern?removableNotes:localMarks).map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+(m.kind==='rectangle'?'Coverage box':m.kind==='highlight'?'Highlight':m.kind)}</option>)}</select></label>}
+ const toolControls=<div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
+  {modeActions.map(actionButton)}
+ </div>;
+ const editControls=<div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing editing actions">
+  {[undoAction,redoAction,selectItemAction].map(actionButton)}
+  {(selected.length>0||pickedRun||pickedNote)&&<button type="button" onClick={()=>{clearSelection();leaveRun();}}><RibbonGlyph id="select"/>Clear selection</button>}
+  {pickedNote&&<button type="button" disabled={!mutable} onClick={()=>selectWheelMark(pickedNote,'delete')}><RibbonGlyph id="delete"/>Delete selected mark</button>}
+  {!modern&&<label>Remove mark <select disabled={!mutable||!localMarks.length||!!path.length} value="" onChange={e=>{if(!e.target.value)return;change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+markLabel(m)}</option>)}</select></label>}
  </div>;
  const viewControls=<div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing view">
    {actionButton(fitAction)}
@@ -582,7 +589,8 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  const keepTools=!modern||preferences.keepToolsAbove||(!preferences.showRibbon&&!preferences.rightClickWheel);
  const tabs=[
   {id:'files',label:'Files',content:fileControls},
-  {id:'tools',label:'Tools',fallback:!keepTools,content:keepTools?<small>Drawing tools are pinned above the sheet.</small>:toolControls(true)},
+  {id:'edit',label:'Edit',content:editControls},
+  {id:'tools',label:'Tools',fallback:!keepTools,content:keepTools?<small>Drawing tools are pinned above the sheet.</small>:toolControls},
   {id:'view',label:'View',content:viewControls},
   ...(assemblyTools?[{id:'assemblies',label:'Assemblies',content:<DrawingAssemblyActions key={item} item={active}
    document={assemblyTools.document} recipeClient={assemblyTools.recipeClient} recipeDivision={assemblyTools.recipeDivision} loadAssemblies={assemblyTools.loadAssemblies}
@@ -621,44 +629,58 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   e.preventDefault();
   // During a trace or move, right click keeps the existing trace tools instead of switching marks.
   const target=fromKeyboard||path.length||armed||calibrating||movingRun||movingCounter||assemblyOpen||newOpen?null:markAtDrawingPoint(visible,x,y,rect,sequence);
-  setWheel({target,x:Math.max(0,Math.min(bounds.width-4,x-bounds.left)),y:Math.max(0,Math.min(bounds.height-4,y-bounds.top)),point:normalizedPoint(x,y,rect)});
+  setWheel({target,x:x-bounds.left,y:y-bounds.top,point:normalizedPoint(x,y,rect)});
  }
  useEffect(()=>{
   if(!wheel)return;
   const owner=pane.current?.ownerDocument;
   const dismiss=e=>{if(!e.target?.closest?.('[data-drawing-wheel]'))setWheel(null);};
+  const el=pane.current,w=el?.clientWidth,h=el?.clientHeight;
+  const resize=new ResizeObserver(()=>{if(el?.clientWidth!==w||el?.clientHeight!==h)setWheel(null);});
+  if(el)resize.observe(el);
   owner?.addEventListener('pointerdown',dismiss);
-  return()=>owner?.removeEventListener('pointerdown',dismiss);
+  return()=>{resize.disconnect();owner?.removeEventListener('pointerdown',dismiss);};
  },[wheel]);
  function runWheelAction(action){setWheel(null);action();pane.current?.focus({preventScroll:true});}
  const tracing=mode==='linear'&&mutable&&!calibrating&&item&&lineMode==='points';
+ function selectDrawingMark(xy,additive){
+  const id=markAtDrawingPoint(visible,...xy,stage.current.getBoundingClientRect(),sequence);
+  const mark=visible.find(m=>m.id===id);
+  if(mark?.kind==='marker'){
+   leaveRun();setMode('select');pickCounter(id,additive);return;
+  }
+  if(mark){selectWheelMark(mark,'select');return;}
+  if(!additive){clearSelection();leaveRun();setMode('select');}
+ }
  function selectWheelMark(mark,operation){
   if(!visible.some(m=>m.id===mark.id)||busy)return;
   const isRun=mark.kind==='linear';
   if(operation==='delete'){
    if(!mutable)return;
    change(marks.filter(m=>m.id!==mark.id));clearSelection();leaveRun();
-   setStatus((isRun?'Run':'Counter')+' removed. Undo to bring it back, or save drawing marks.');
+   setStatus(markLabel(mark)+' removed. Undo to bring it back, or save drawing marks.');
+   pane.current?.focus({preventScroll:true});
    return;
   }
   clearSelection();leaveRun();setGroupEdit('');
   if(isRun){focusRun(mark.id,true);if(operation==='move')setMovingRun(true);}
-  else{
+  else if(mark.kind==='marker'){
    setMode('select');setMulti(false);setSelectedIds([mark.id]);
    if(operation==='move')setMovingCounter(mark.id);
-  }
+  }else{setMode('select');setNoteId(mark.id);}
   if(operation==='edit'||operation==='assign'){
    const container=pane.current?.closest('.coverage-controls'),field=isRun?'run-edit':operation==='assign'?'counter-move':'counter-edit';
    pane.current?.ownerDocument.defaultView?.requestAnimationFrame(()=>container?.querySelector('[data-mark-field="'+field+'"]')?.focus());
   }
  }
  const targetMark=wheel?.target&&visible.find(m=>m.id===wheel.target);
- const markKind=targetMark?.kind==='linear'?'run':'counter';
+ const markKind=targetMark?markLabel(targetMark).toLowerCase():'mark';
+ const hasMarkEditor=targetMark?.kind==='linear'||targetMark?.kind==='marker';
  const canReposition=!!targetMark&&work.some(w=>w.id===targetMark.item);
  const targetActions=targetMark&&[
   {id:'select',label:'Select '+markKind,onClick:()=>selectWheelMark(targetMark,'select')},
-  {id:'edit',label:'Edit '+markKind,disabled:!mutable,onClick:()=>selectWheelMark(targetMark,'edit')},
-  {id:'move',label:'Move '+markKind,disabled:!mutable||!canReposition,onClick:()=>selectWheelMark(targetMark,'move')},
+  ...(hasMarkEditor?[{id:'edit',label:'Edit '+markKind,disabled:!mutable,onClick:()=>selectWheelMark(targetMark,'edit')},
+  {id:'move',label:'Move '+markKind,disabled:!mutable||!canReposition,onClick:()=>selectWheelMark(targetMark,'move')}]:[]),
   ...(markKind==='counter'?[{id:'move',label:'Move to item',disabled:!mutable||!work.length,onClick:()=>selectWheelMark(targetMark,'assign')}]:[]),
   {id:'delete',label:'Delete '+markKind,disabled:!mutable,onClick:()=>selectWheelMark(targetMark,'delete')}
  ];
@@ -671,6 +693,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   {label:'Finish run',disabled:path.length<2,onClick:()=>finishRoute()},
   {label:'Undo point',onClick:undoTracePoint}
  ]:modeActions.slice(0,7)));
+ const wheelLayout=wheel&&drawingWheelLayout({...wheel,width:pane.current.clientWidth,height:pane.current.clientHeight,count:wheelActions.length});
  const workspaceCommands=workspaceFavoriteCommands(workspaceActions,'Counter');
  const ribbonSaveCommands=workspaceCommands.length?workspaceCommands:[{...saveAction,id:'save',label:'Save'}];
  return <section className="coverage-controls">
@@ -680,7 +703,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   </div>}
   {modern?<EstimatorRibbon drawingSettings workspaceNavigation={workspaceNavigation} preferences={preferences} setPreferences={setPreferences} tabs={tabs} catalogue={catalogue}
    actions={[...modeActions,fitAction,undoAction,redoAction,selectItemAction,totalAction,...ribbonSaveCommands]}/>
-   :<>{workspaceNavigation&&<div className="estimator-workspace-navigation">{workspaceNavigation}</div>}{fileControls}{viewControls}
+   :<>{workspaceNavigation&&<div className="estimator-workspace-navigation">{workspaceNavigation}</div>}{fileControls}{editControls}{viewControls}
     {assemblyTools&&<details className="coverage-assembly-fallback"><summary>Assemblies</summary>{tabs.at(-1).content}</details>}</>}
   {navigation}
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Estimate controls">
@@ -692,7 +715,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
 
   </div>
   {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>{estimateDirty?'Save estimate & create and count':'Create and count'}</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
-  {keepTools&&toolControls(true)}
+  {keepTools&&toolControls}
   {['count','rectangle','highlight','linear'].includes(mode)&&<div className="coverage-toolbar" role="group" aria-label="New mark appearance">
    <label>Color <select value={color} onChange={e=>setColor(e.target.value)}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
    {mode==='linear'&&<>
@@ -705,7 +728,11 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
     <button type="button" disabled={!mutable||!canRestyle} onClick={()=>{change(restyleSheetCounters(marks,item,file,page,style));pane.current?.focus({preventScroll:true});}}>Restyle item on this sheet</button>
    </>}
   </div>}
-  {mode==='select'&&<>
+  {mode==='select'&&<>{pickedNote?<div className="coverage-toolbar" role="group" aria-label="Selected annotation">
+    <strong>{markLabel(pickedNote)} selected</strong>
+    <button type="button" disabled={!mutable} onClick={()=>selectWheelMark(pickedNote,'delete')}><RibbonGlyph id="delete"/>Delete {markLabel(pickedNote).toLowerCase()}</button>
+    <button type="button" onClick={clearSelection}>Clear selection</button>
+   </div>:<>
    <div className="coverage-toolbar" role="group" aria-label="Counter selection">
     <label><input type="checkbox" checked={multi} onChange={e=>setMulti(e.target.checked)}/> Multi-select</label>
     <label>Counter <select value="" onChange={e=>pickCounter(e.target.value,multi)}><option value="">Choose or click</option>{visible.filter(m=>m.kind==='marker').map(m=><option key={m.id} value={m.id}>{selectedSet.has(m.id)?'✓ ':''}#{sequence.get(m.id)} · {work.find(w=>w.id===m.item)?.name||'Unavailable work item'}</option>)}</select></label>
@@ -716,6 +743,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
    </div>
    {movingCounter&&<p role="status">Click the new counter position. <button type="button" onClick={()=>setMovingCounter('')}>Cancel move</button></p>}
    {(!groupEdit||!showTotals)&&counterEditor}
+   </>}
   </>}
   {mode==='select-run'&&!groupEdit&&runEditor}
   {mode==='linear'&&<><div className="coverage-toolbar coverage-group" role="group" aria-label="Linear takeoff controls">
@@ -747,7 +775,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
    <button type="submit" disabled={!mutable}>Add to run</button><button type="button" onClick={()=>{setAnnotation(null);setError('');pane.current?.focus({preventScroll:true});}}>Cancel</button>
   </form>}
   {error&&<p className="coverage-hint" role="alert">{error}</p>}{!error&&status&&<p className="coverage-hint" role="status">{status}</p>}
-  <p className="coverage-hint">WASD or arrows pan; scroll zooms. In Select counter, Shift-click to add or remove counters. Choose Select run to click a numbered route.</p>
+  <p className="coverage-hint">WASD or arrows pan; scroll zooms. {modern?'Choose Select to click a counter, run, highlight, or coverage box. Shift-click to select multiple counters.':'Choose Select counter or Select run to edit marks.'}</p>
   <div className="drawing-view-with-totals"><div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
    onContextMenu={openToolWheel} onKeyDown={e=>{
     if(e.key==='Escape'&&wheel){e.preventDefault();e.stopPropagation();setWheel(null);pane.current?.focus({preventScroll:true});}
@@ -756,11 +784,11 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
    }} onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
    <div ref={stage} className="coverage-sheet" style={{width:dims?.width??1,height:dims?.height??1,transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')',visibility:dims?'visible':'hidden'}}>
     <canvas ref={canvas} aria-label={'Drawing page '+page}/>
-    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),(mode==='select'&&selectedSet.has(m.id))||(mode==='select-run'&&runId===m.id),view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight,annotations:traceNotes},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
+    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),(mode==='select'&&selectedSet.has(m.id))||(mode==='select-run'&&runId===m.id)||pickedNote?.id===m.id,view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight,annotations:traceNotes},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
    </div>
-   {wheel&&<div data-drawing-wheel className="coverage-tool-wheel" role="group" aria-label={targetMark?'Actions for this '+markKind:'Drawing tool wheel'} style={{'--wheel-x':wheel.x+'px','--wheel-y':wheel.y+'px'}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();}}>
+   {wheel&&<div data-drawing-wheel className="coverage-tool-wheel" role="group" aria-label={targetMark?'Actions for this '+markKind:'Drawing tool wheel'} data-compact={wheelLayout.compact} style={{left:wheelLayout.left,top:wheelLayout.top,width:wheelLayout.width,height:wheelLayout.height}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();}}>
     <div className="coverage-tool-wheel-center"><button type="button" autoFocus aria-label="Close tool wheel" onClick={()=>runWheelAction(()=>{})}>×</button></div>
-    {wheelActions.map((a,i)=><button key={a.label} type="button" disabled={a.disabled} aria-pressed={a.pressed} style={{'--wheel-angle':(i/wheelActions.length*360)+'deg'}} onClick={()=>runWheelAction(a.onClick)}><RibbonGlyph id={a.id}/>{a.label}</button>)}
+    {wheelActions.map((a,i)=><button key={a.label} type="button" disabled={a.disabled} aria-pressed={a.pressed} style={wheelLayout.compact?undefined:wheelLayout.positions[i]} onClick={()=>runWheelAction(a.onClick)}><RibbonGlyph id={a.id}/>{a.label}</button>)}
    </div>}
   </div>{showTotals&&<aside id="drawing-takeoff-totals" className="drawing-totals-sidebar" aria-label="Takeoff totals by work item">
    <header><strong>Takeoff totals</strong><button type="button" aria-label="Close takeoff totals" onClick={closeTotals}>Close</button></header>

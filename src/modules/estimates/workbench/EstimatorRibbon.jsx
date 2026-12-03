@@ -25,7 +25,7 @@ export default function EstimatorRibbon({actorId,preferences:sharedPreferences,s
  </div>:null;
  const catalogTab= catalogPanel?{id:'catalog',label:'Catalog',content:catalogPanel}:null;
  // Same tab order in every surface, with unsupported tabs absent.
- const order=['files','tools','catalog','assemblies','view'];
+ const order=['files','edit','tools','catalog','assemblies','view'];
  const viewTab=tabs.find(tab=>tab.id==='view');
  const routedTabs=workspaceNavigation?[...tabs.filter(tab=>tab.id!=='view'),{...viewTab,id:'view',label:'View',
   content:<>{workspaceNavigation}{viewTab?.content}</>}]:tabs;
