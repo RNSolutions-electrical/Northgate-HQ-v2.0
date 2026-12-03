@@ -3,6 +3,7 @@ import ElectricalBetaDrawing from './ElectricalBetaDrawing.jsx';
 import {basicEmtSuggestion,canMoveGroup,csvRequests,groupLabel,newRun,newWorkspace,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
 import {betaFile} from './electricalBetaFiles.mjs';
 import {betaChanged,claimBetaWriter,readBeta} from './electricalBetaSync.mjs';
+import {betaMaterialDraftLines} from './sharedWorkItems.mjs';
 import './electricalBeta.css';
 const id=()=>crypto.randomUUID();
 const money=n=>n==null?'Unresolved':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
@@ -20,8 +21,11 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  const [recipeIssue,setRecipeIssue]=useState('');
  const [lastRemoved,setLastRemoved]=useState(null);
  const [sharedStatus,setSharedStatus]=useState('');
+ const [materialStatus,setMaterialStatus]=useState(null);
+ const materialSweep=useRef(null),materialFailures=useRef(new Map()),materialQueued=useRef(false),confirmedDrafts=useRef(new Set());
  const pendingNames=useRef(new Map()),attachmentWrites=useRef(0),draftWriteFailed=useRef(false),betaDrawingRef=useRef(null);
  const shared=sharedItems.find(i=>i.id===active);
+ const estimateMaterials=(shared?.materials||[]).filter(material=>!run?.lines.some(line=>line.id===material.id));
  const [counterStatus,setCounterStatus]=useState(''),[counterBusy,setCounterBusy]=useState(false);
  const counterAbort=useRef(null);
  useEffect(()=>()=>counterAbort.current?.abort(),[]);
@@ -76,6 +80,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   setSharedStatus('Syncing work item…');
   const promise=publishSharedWork({id:candidate.id,name,previousName:candidate.sharedName??existing?.name})
    .then(result=>{
+    if(!existing||existing.draft)confirmedDrafts.current.add(candidate.id);
     patch('runs',rows=>rows.map(r=>r.id===candidate.id?{...r,sharedName:name}:r));
     setSharedStatus('Work item linked. Ready in Drawing Coverage.');return result;
    }).catch(error=>{setSharedStatus(error.message||'Could not sync the work item. Your Beta draft is retained.');throw error;})
@@ -92,6 +97,53 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
    patch('runs',rs=>rs.map(r=>r.sharedName&&r.sharedName===r.name&&remote.has(r.id)?{...r,name:remote.get(r.id),sharedName:remote.get(r.id)}:r));
   }
  },[sharedItems,editorReady]);
+ function materialCandidates(includeFailed=false){
+  const data=latest.current;
+  const coveredScopes=[...new Set(data.quotes.filter(q=>q.mode!=='Reference')
+   .flatMap(q=>String(q.scope||'').split(',').map(t=>t.trim().toLowerCase()).filter(Boolean)))];
+  return data.runs.flatMap(r=>{
+   const linked=sharedItems.find(item=>item.id===r.id);
+   if(!(linked?.draft||(!linked&&confirmedDrafts.current.has(r.id)))||!(r.lines.length||r.sharedMaterialSignature))return [];
+   const betaRun={lines:r.lines,feet:r.feet,count:r.count,coveredScopes};
+   let signature,error;
+   try{signature=JSON.stringify(betaMaterialDraftLines(betaRun));}
+   catch(e){signature='invalid:'+JSON.stringify(betaRun);error=e;}
+   return signature!==r.sharedMaterialSignature&&(includeFailed||materialFailures.current.get(r.id)!==signature)
+    ?[{id:r.id,betaRun,signature,error}]:[];
+  });
+ }
+ async function flushMaterials(explicit=false){
+  if(!publishSharedWork||!writer.current)return true;
+  if(materialSweep.current){const done=await materialSweep.current;return explicit&&done?flushMaterials(true):done;}
+  const changes=materialCandidates(explicit);
+  if(!changes.length)return true;
+  materialQueued.current=false;
+  const operation=(async()=>{
+   let ok=true,errors=[];
+   for(const change of changes){
+    if(!writer.current)return false;
+    try{
+     if(change.error)throw change.error;
+     await publishSharedWork({id:change.id,betaRun:change.betaRun});
+     materialFailures.current.delete(change.id);
+     patch('runs',rows=>rows.map(r=>r.id===change.id?{...r,sharedMaterialSignature:change.signature}:r));
+    }catch(error){
+     ok=false;materialFailures.current.set(change.id,change.signature);
+     errors.push(error?.message||'Could not sync Beta materials to Estimate.');
+    }
+   }
+   setMaterialStatus({ok,text:ok?'Materials synced to Estimate work drafts, not included in pricing.':[...new Set(errors)].join(' ')});
+   return ok;
+  })();
+  materialSweep.current=operation;
+  try{return await operation;}finally{if(materialSweep.current===operation)materialSweep.current=null;}
+ }
+ useEffect(()=>{
+  if(!editorReady||!publishSharedWork||!materialCandidates().length){materialQueued.current=false;return;}
+  materialQueued.current=true;
+  const timer=setTimeout(()=>{materialQueued.current=false;void flushMaterials();},350);
+  return()=>{clearTimeout(timer);materialQueued.current=false;};
+ },[data.runs,data.quotes,sharedItems,editorReady,publishSharedWork,materialStatus]);
  function openSharedItem(item){
   if(!latest.current.runs.some(r=>r.id===item.id)){
    const r={...newRun(item.id,'custom'),name:item.name,sharedName:item.name};
@@ -209,7 +261,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  }
  useImperativeHandle(workspaceRef,()=>({
   refreshBlocker(){
-   if(pendingNames.current.size||attachmentWrites.current||inFlight.current||counterAbort.current)return 'Wait for Beta to finish its current operation.';
+   if(pendingNames.current.size||attachmentWrites.current||inFlight.current||counterAbort.current||materialSweep.current||materialQueued.current)return 'Wait for Beta to finish its current operation.';
    if(draftWriteFailed.current)return 'Beta draft is still in memory. Save it or export the review before refreshing.';
    if(newName.trim()||groupName.trim()||(timerCorrection&&timerNote.trim()))return 'Finish or clear the open Beta form first.';
    return betaDrawingRef.current?.refreshBlocker?.()||'';
@@ -230,6 +282,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     throw Error('Beta draft is still in memory. Export the review before closing.');
    }
    if(failedName)throw Error('Beta draft saved in this browser, but a work-item name did not sync.');
+   if(!await flushMaterials(true))throw Error('Beta draft saved in this browser, but some materials did not sync. Check Beta for details.');
    return 'Rehearsal draft saved in this browser. Not applied to the estimate.';
   }
  }));
@@ -249,6 +302,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
    <nav className="eb-nav" aria-label="Electrical Beta tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{onCountDrawing&&<button type="button" onClick={countDrawing} disabled={counterBusy}>Count</button>}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
    {counterStatus&&<p role="status">{counterStatus}</p>}
    {sharedStatus&&<p role="status">{sharedStatus}</p>}
+   {materialStatus&&<p role={materialStatus.ok?'status':'alert'}>{materialStatus.text}</p>}
    {tab==='Work Items'&&<div className="eb-grid">
     <aside><h3>Work items</h3><div className="eb-row">{kindOptions.map(([k,label])=><button type="button" key={k} onClick={()=>add(k)}>+ {label}</button>)}</div>
     <button type="button" onClick={()=>{add('conduit');showDrawing(true);}}>Draw a run first</button>
@@ -311,7 +365,12 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
        <td>{input('Hours per unit',l.hours,hours=>patchLine(l.id,{hours}),{type:'number',min:0,step:'any'})}</td>
        <td>{input('Scope tag',l.scope,scope=>patchLine(l.id,{scope}))}</td><td>{scopeCovered(l)?'Covered by quote':money(l.material)}</td>
        <td><button type="button" onClick={()=>patchRun(r=>({...r,lines:r.lines.filter(x=>x.id!==l.id)}))}>Remove</button></td></tr>)}
+      {estimateMaterials.map(l=><tr key={l.id}><td><strong>{l.name}</strong><small>From Estimate</small></td>
+       <td>{l.qty===''?'Unresolved':l.qty}</td><td>Estimate quantity</td><td>{l.unit}</td>
+       <td>{l.priceNotApplicable?'N/A':money(l.price===''?null:l.price)}</td><td>{l.hoursNotApplicable?'N/A':l.hours===''||l.hours==null?'Unresolved':l.hours}</td>
+       <td>—</td><td>See Estimate</td><td>Edit in Estimate</td></tr>)}
     </tbody></table></div>
+    {estimateMaterials.length>0&&<p>Estimate material rows are shown for reference; they aren’t copied into Beta rehearsal calculations.</p>}
     {current.open.length>0&&<p>Still open: {current.open.join(', ')}.</p>}{current.unlabored>0&&<p>{current.unlabored} material line(s) without a usable labor basis.</p>}
     </>}</section></div>}
    {tab==='Vendor Quotes'&&<section><h3>Vendor quote intake</h3><p>Use stable comma-separated scope tags (for example, gear-a or fixture-l1). A material line with the same tag keeps its quantity and labor, but its material price is replaced by the carried quote. Reference-only quotes do not add any cost.</p>

@@ -7,7 +7,7 @@ import {applyTakeoffQuantities} from './takeoffPanel.mjs';
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
 import {createDrawingWorkDraft,originalFromArchive} from './drawingCoverage.mjs';
-import {saveSharedWorkName,sharedWorkChannel,sharedWorkList} from './sharedWorkItems.mjs';
+import {saveSharedWorkMaterials,saveSharedWorkName,sharedWorkChannel,sharedWorkList} from './sharedWorkItems.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {isBetaEnabled} from './electricalBeta.mjs';
 import {betaRoute,betaStorageKey,claimBetaWriter} from './electricalBetaSync.mjs';
@@ -678,7 +678,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
     requireBeta();
     const latest=await readSharedEstimate(db,target);requireBeta();
     if(latest.estimates?.status!=='draft'||latest.document?.blankSlateVersion!==1)throw Error('This estimate is no longer editable.');
-    const next=saveSharedWorkName(latest.document,change);
+    const next=change.betaRun?saveSharedWorkMaterials(latest.document,change):saveSharedWorkName(latest.document,change);
     if(next===latest.document){acceptSharedEstimate(latest);return change.id;}
     const {data,error}=await db.rpc('save_estimate_workbench',{p_estimate_id:target,p_division:'Electrical',p_document:next,p_expected_revision:latest.revision,p_catalogue_updates:[]});
     if(error?.code==='40001')continue;
