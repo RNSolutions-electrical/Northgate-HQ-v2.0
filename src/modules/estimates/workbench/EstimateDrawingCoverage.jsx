@@ -1,3 +1,5 @@
+import DrawingCoverageRibbon,{useDrawingCoveragePreferences} from './DrawingCoverageRibbon.jsx';
+import {finishTracePoints,traceAnnotations,traceMeasurement,workItemCounterIds} from './drawingTraceTools.mjs';
 import {drawingStartPage} from '../app/drawingPosition.mjs';
 import {drawingCountPreview} from '../app/estimatorApp.mjs';
 import {changeTakeoffGroup,filterSheetMarks,takeoffUpdate} from './takeoffPanel.mjs';
@@ -40,6 +42,13 @@ function overlay(mark,dims,number,selected,screenScale=1){
   <polyline points={route} fill="none" stroke="#fff" strokeWidth={appearance.width+2.2} strokeDasharray={appearance.dash} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>
   <polyline points={route} fill="none" stroke={c} strokeWidth={appearance.width} strokeDasharray={appearance.dash} vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>
   {dims&&mark.points.map(([x,y],i)=>i===0||i===mark.points.length-1?<ellipse key={i} cx={x*1000} cy={y*1000} rx={3300/Math.max(1,dims.width*screenScale)} ry={3300/Math.max(1,dims.height*screenScale)} fill={c} stroke="#fff" strokeWidth="1" vectorEffect="non-scaling-stroke"/>:null)}
+  {dims&&traceAnnotations(mark.annotations,mark.points.length).map(a=>{
+   const [x,y]=mark.points[a.index],label=a.kind==='box'?'BOX':(a.kind==='rise'?'UP ':'DN ')+a.feet+' ft';
+   return <g key={a.index} transform={`translate(${x*1000} ${y*1000}) scale(${sx} ${sy})`}>
+    <rect x="-4" y="-4" width="8" height="8" rx="1.5" fill={c} stroke="#fff"/>
+    <text className="coverage-count-label" x="7" y="11" fontSize="11" strokeWidth="3">{label}</text>
+   </g>;
+  })}
   {mid&&mark.runNumber&&<g transform={`translate(${mid[0]*1000} ${mid[1]*1000}) scale(${sx} ${sy})`}>
    <text className="coverage-count-label" x="5" y="-4" fontSize="12" strokeWidth="3">R{mark.runNumber}</text>
   </g>}
@@ -48,13 +57,16 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem}){
+export default function EstimateDrawingCoverage({actorId,client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem}){
+ const [preferences,setPreferences]=useDrawingCoveragePreferences(actorId);
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
  const {file:resumeFile,page:resumePage}=drawingStartPage(entry.files,resume);
- const [item,setItem]=useState(()=>work.some(w=>w.id===resume?.item)?resume.item:preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(resumeFile),[page,setPage]=useState(resumePage),[mode,setMode]=useState((resume?.mode==='count'||preferCount)&&!readOnly?'count':'pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
+ const [item,setItem]=useState(()=>work.some(w=>w.id===resume?.item)?resume.item:preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(resumeFile),[page,setPage]=useState(resumePage),[mode,setMode]=useState((resume?.mode==='count'||preferCount)&&!readOnly?'count':'pan'),[color,setColor]=useState(preferences.defaultColor||COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
- const [style,setStyle]=useState(()=>counterStyle());
+ const [style,setStyle]=useState(()=>counterStyle({markerShape:preferences.defaultCounterShape,markerSize:preferences.defaultCounterSize}));
+ useEffect(()=>{setColor(preferences.defaultColor||COVERAGE_COLORS[0]);},[actorId,preferences.defaultColor]);
+ useEffect(()=>{setStyle(counterStyle({markerShape:preferences.defaultCounterShape,markerSize:preferences.defaultCounterSize}));},[actorId,preferences.defaultCounterShape,preferences.defaultCounterSize]);
  const [doc,setDoc]=useState(null),[dims,setDims]=useState(null),[history,setHistory]=useState({past:[],marks:[],future:[]}),[savedMarks,setSavedMarks]=useState(null),[working,setWorking]=useState(null);
  const [error,setError]=useState(''),[status,setStatus]=useState(''),[revision,setRevision]=useState(null),[busy,setBusy]=useState(false);
  const [view,setView]=useState(startView),viewRef=useRef(startView), archive=useRef(null),pane=useRef(null),stage=useRef(null),canvas=useRef(null);
@@ -65,6 +77,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  const pickedRun=marks.find(m=>m.kind==='linear'&&m.id===runId);
  const runChoice=lengthSource?runs.find(row=>row.id===lengthSource):null;
  const [lineMode,setLineMode]=useState('points'),[path,setPath]=useState([]),[known,setKnown]=useState(''),[manual,setManual]=useState(''),[lengthUnit,setLengthUnit]=useState('ft'),[linePattern,setLinePattern]=useState('solid'),[lineWeight,setLineWeight]=useState('medium');
+ const [traceNotes,setTraceNotes]=useState([]),[annotation,setAnnotation]=useState(null),[armed,setArmed]=useState(''),[wheel,setWheel]=useState(null);
  const [calibrating,setCalibrating]=useState(false),[scales,setScales]=useState({}),[showTotals,setShowTotals]=useState(false);
  const summary=useMemo(()=>takeoffTotals(marks,work,file,page,lengthUnit),[marks,work,file,page,lengthUnit]);
  const measuredLengths=useMemo(()=>linearQuantityByWorkItem(marks),[marks]);
@@ -81,11 +94,13 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  const sheetCalibration=scales[sheetKey]||null;
  const sheetScale=sheetCalibration?.cleared?null:sheetCalibration||[...marks].reverse().find(m=>m.kind==='linear'&&m.file===file&&m.page===page&&m.measurement?.method==='calibrated')?.measurement;
  const itemRoutes=marks.filter(m=>m.kind==='linear'&&m.item===item);
- let previewLength;try{if(!calibrating&&path.length>=2)previewLength=routeMeasurement({points:path,dims,scale:sheetScale,manual,unit:lengthUnit});}catch{/* No valid length yet. */}
+ let previewLength;try{if(!calibrating&&path.length>=2)previewLength=traceMeasurement(routeMeasurement({points:path,dims,scale:sheetScale,manual,unit:lengthUnit}),traceNotes,path.length);}catch{/* No valid length yet. */}
  const sheetRoutes=itemRoutes.filter(m=>m.file===file&&m.page===page);
  const shownUnit=sheetScale?.unit||lengthUnit;
  const showLength=(n,u)=>new Intl.NumberFormat(undefined,{maximumFractionDigits:3}).format(n)+' '+u;
- useEffect(()=>{setPath([]);setCalibrating(false);setManual('');},[file,page,item,mode,lineMode]);
+ function resetTrace(){setPath([]);setTraceNotes([]);setAnnotation(null);setArmed('');setCalibrating(false);setManual('');}
+ useEffect(()=>{resetTrace();setWheel(null);},[file,page,item,mode,lineMode]);
+ useEffect(()=>{if(!preferences.rightClickWheel)setWheel(null);},[preferences.rightClickWheel]);
  function addLinearPoint(point){
   if(calibrating&&path.length===1){
    try{const scale=calibrateDistance([path[0],point],dims,known,lengthUnit);setScales(v=>({...v,[sheetKey]:scale}));setStatus('Sheet scale set. Start tracing your route.');setPath([]);setCalibrating(false);}
@@ -95,15 +110,17 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   if(path.length>=240){setError('Finish this route before adding more points (240 maximum).');return;}
   setError('');setPath(previous=>[...previous,point]);
  }
- function finishRoute(){
+ function finishRoute(endpoint){
   setError('');
   try{
-   if(!mutable||!item||calibrating)return;
+   if(!mutable||!item||calibrating||annotation)return;
    if(marks.length>=1500)throw Error('This package has reached 1,500 marks.');
-   const measurement=routeMeasurement({points:path,dims,scale:sheetScale,manual,unit:lengthUnit});
+   const points=finishTracePoints(path,endpoint);
+   const annotations=traceAnnotations(traceNotes,points.length);
+   const measurement=traceMeasurement(routeMeasurement({points,dims,scale:sheetScale,manual,unit:lengthUnit}),annotations,points.length);
    const runNumber=marks.reduce((n,m)=>Math.max(n,m.runNumber||0),0)+1;
-   change([...marks,{id:crypto.randomUUID(),item,file,page,kind:'linear',runNumber,points:path,color,linePattern,lineWeight,measurement}]);
-   setPath([]);setManual('');setStatus('Added '+showLength(measurement.distance,measurement.unit)+'. Save drawing marks to keep the route.');
+   change([...marks,{id:crypto.randomUUID(),item,file,page,kind:'linear',runNumber,points,color,linePattern,lineWeight,measurement,...(annotations.length?{annotations}:{})}]);
+   resetTrace();setStatus('Added '+showLength(measurement.distance,measurement.unit)+'. Save drawing marks to keep the route.');
   }catch(e){setError(e.message);}
  }
  const sequence=useMemo(()=>counterSequence(marks),[marks]);
@@ -113,20 +130,20 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  useEffect(()=>{
   if(!selectedSharedItemId||!selectedSharedItemToken||followedSelection.current===selectedSharedItemToken)return;
   const target=work.find(w=>w.id===selectedSharedItemId);
-  if(!target||busy||gesture.current||path.length||calibrating||working||movingRun||runEdit||groupEdit||selectedIds.length||newOpen)return;
+  if(!target||busy||gesture.current||path.length||annotation||armed||calibrating||working||movingRun||runEdit||groupEdit||selectedIds.length||newOpen)return;
   followedSelection.current=selectedSharedItemToken;
   if(item!==target.id){
    setItem(target.id);
    if(mode==='count'&&isLinearWorkItem(target))setMode('pan');
    setStatus('Selected '+target.name+' from another estimator window.');
   }
- },[selectedSharedItemId,selectedSharedItemToken,work,busy,path,calibrating,working,movingRun,runEdit,groupEdit,selectedIds,newOpen,item,mode]);
+ },[selectedSharedItemId,selectedSharedItemToken,work,busy,path,annotation,armed,calibrating,working,movingRun,runEdit,groupEdit,selectedIds,newOpen,item,mode]);
  useEffect(()=>{
   if(!counterPending(counterRequest)||handledCounter.current===counterRequest.id)return;
   const reply=(level,message)=>{handledCounter.current=counterRequest.id;counterRequest.reply(level,message);};
   if(readOnly){reply('fallback','The drawing is open in the estimate tab, but it’s read-only.');return;}
   if(error&&(!dims||revision===null)){reply('fallback','The drawing counter couldn’t load. Check the error in the estimate tab.');return;}
-  if(busy||gesture.current||path.length||calibrating||working||newOpen||movingRun||runEdit||selectedIds.length||groupEdit){
+  if(busy||gesture.current||path.length||annotation||armed||calibrating||working||newOpen||movingRun||runEdit||selectedIds.length||groupEdit){
    reply('fallback','Finish your active drawing action in the estimate tab, then try Count again. Your sheet and marks were left alone.');return;
   }
   if(!dims||revision===null)return;
@@ -157,7 +174,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    setStatus('Choose a work item to count'+(onCreateWorkItem?', or explicitly create a draft work item.':'.'));
    reply('selection','Drawing coverage is open on the estimate tab. Select a countable work item before placing counters.');
   }
- },[counterRequest,readOnly,error,dims,revision,busy,path,calibrating,working,newOpen,movingRun,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem,work]);
+ },[counterRequest,readOnly,error,dims,revision,busy,path,annotation,armed,calibrating,working,newOpen,movingRun,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem,work]);
 
  const counts=countsFor(marks,item,file,page);
  const visible=filterSheetMarks(marks,file,page,filter?item:undefined);
@@ -182,7 +199,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    const {color,linePattern,lineWeight,item,unit,basis,distance}=runEdit;
    if(!work.some(w=>w.id===item))throw Error('Choose an available work item for this run.');
    if(basis==='manual'&&!distance.trim())throw Error('Enter the run length.');
-   const measurement=basis==='keep'?pickedRun.measurement:routeMeasurement({points:pickedRun.points,dims,scale:sheetScale,manual:basis==='manual'?distance:'',unit});
+   const measurement=basis==='keep'?pickedRun.measurement:traceMeasurement(routeMeasurement({points:pickedRun.points,dims,scale:sheetScale,manual:basis==='manual'?distance:'',unit}),pickedRun.annotations,pickedRun.points.length);
    change(marks.map(m=>m.id===pickedRun.id?{...m,color,linePattern,lineWeight,item,measurement}:m));
    if(groupEdit&&item!==groupEdit){setGroupEdit('');setItem(item);}
    setRunEdit({...runEdit,basis:'keep',unit:measurement.unit,distance:String(measurement.distance)});
@@ -252,6 +269,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   function keyboard(e){
    if(!dialog?.open||!dialog.matches(':modal')||e.defaultPrevented||!el.isConnected)return;
    const active=owner.activeElement;
+   if(active?.closest('[data-drawing-wheel], .coverage-ribbon-popover'))return;
    if((active?.closest('dialog')&&active.closest('dialog')!==dialog)||(e.target?.closest?.('dialog')&&e.target.closest('dialog')!==dialog))return;
    const d=navigationDelta(e);if(d){e.preventDefault();move(...d);}
   }
@@ -287,6 +305,12 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   setHistory(h=>changeMarkHistory(h,type));leaveRun();setStatus('');pane.current?.focus({preventScroll:true});
  }
  function clearSelection(){setSelectedIds([]);setBatch(unchanged);}
+ function selectItemCounters(id){
+  const ids=workItemCounterIds(marks,id);
+  if(!ids.length||busy||unfinished())return;
+  isolate(id);setGroupEdit(id);setMode('select');setMulti(true);setSelectedIds(ids);
+  setStatus('Selected '+ids.length+' '+(ids.length===1?'counter':'counters')+' for this work item across the drawing set.');
+ }
  function pickCounter(id,additive=false){
   setSelectedIds(ids=>toggleCounterSelection(ids,id,additive));setBatch(unchanged);
  }
@@ -320,6 +344,8 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  }
  function pdown(e){
   if(!dims||e.button>1)return;
+  if(e.target.closest('[data-drawing-wheel]'))return;
+  if(wheel)setWheel(null);
   e.currentTarget.focus({preventScroll:true});
   e.currentTarget.setPointerCapture(e.pointerId);
   const xy=[e.clientX,e.clientY];
@@ -373,8 +399,10 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   }
   if(!mutable||!item)return;
   if(g.kind==='linear'){
+   if(annotation)return;
+   if(armed&&!g.far&&travel<=6){addTraceEvent(armed,g.point);return;}
    if(calibrating||lineMode==='points'){if(!g.far&&travel<=6)addLinearPoint(g.point);}
-   else if(travel>6||g.trace.length)setPath([g.point,...g.trace,normalizedPoint(...xy,stage.current.getBoundingClientRect())]);
+   else if(travel>6||g.trace.length){setTraceNotes([]);setPath([g.point,...g.trace,normalizedPoint(...xy,stage.current.getBoundingClientRect())]);}
    return;
   }
   const kind=pointerIntent(g.kind,g.far?7:travel,1,g.button);
@@ -414,7 +442,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:history.marks}));
   setRevision(v);setSavedMarks(history.marks);onSaved?.();
  }
- const unfinished=()=>gesture.current||path.length>0||calibrating||working||movingRun||runEdit||newName.trim()||(manual!==''&&mode==='linear');
+ const unfinished=()=>gesture.current||path.length>0||armed||annotation||calibrating||working||movingRun||runEdit||newName.trim()||(manual!==''&&mode==='linear');
  useImperativeHandle(workspaceRef,()=>({
   refreshBlocker(){
    if(busy)return 'Wait for the drawing operation to finish.';
@@ -441,9 +469,8 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   selectSharedWork(id);setFilter(true);setLengthSource('');setGroupEdit('');setLinkRow('');leaveRun();clearSelection();
  }
  function editTakeoffRow(row,asRun=!row.count){
-  isolate(row.id);setGroupEdit(row.id);
-  if(!asRun){setMode('select');setMulti(true);setSelectedIds(marks.filter(m=>m.kind==='marker'&&m.item===row.id).map(m=>m.id));}
-  else{setMode('select-run');focusRun(runs.find(run=>run.item===row.id)?.id,true);}
+  if(!asRun){selectItemCounters(row.id);return;}
+  isolate(row.id);setGroupEdit(row.id);setMode('select-run');focusRun(runs.find(run=>run.item===row.id)?.id,true);
  }
  function deleteRows(rows){
   const count=rows.reduce((n,r)=>n+r.count+r.runs,0);
@@ -492,39 +519,117 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
     {movingRun&&<span>Click the new start point. The entire run moves without changing its length.</span>}
    </>}
   </div>);
- return <section className="coverage-controls">
+ const setTool=id=>{
+  if(id===mode)return;
+  if((path.length||calibrating||annotation||armed)&&!window.confirm('Switch tools and discard the unfinished trace?'))return;
+  clearSelection();leaveRun();setGroupEdit('');setWheel(null);setMode(id);
+ };
+ const disabledMode=id=>id==='linear'?!item||busy:!['pan','select','select-run'].includes(id)&&(!mutable||!item||id==='count'&&isLinearWorkItem(active));
+ const modeActions=MODES.map(([id,label])=>({id,label,onClick:()=>setTool(id),disabled:disabledMode(id),pressed:mode===id}));
+ const selectItemAction={id:'item-counters',label:'Select all item counters',disabled:!active||!counts.total||busy||!!unfinished(),onClick:()=>selectItemCounters(item)};
+ const totalAction={id:'totals',label:showTotals?'Hide takeoff totals':'Show takeoff totals',onClick:()=>showTotals?closeTotals():setShowTotals(true),pressed:showTotals};
+ const fitAction={id:'fit',label:'Fit drawing',onClick:fit,disabled:!dims};
+ const saveAction={id:'save',label:'Save drawing marks',disabled:!mutable||!dirty||!!unfinished(),onClick:()=>op(async()=>{await save();setStatus('Drawing marks saved.');})};
+ const undoAction={id:'undo',label:'Undo',disabled:!mutable||(!history.past.length&&!path.length)||!!annotation,onClick:()=>path.length?undoTracePoint():historyStep('undo')};
+ const redoAction={id:'redo',label:'Redo',disabled:!mutable||!history.future.length||!!path.length,onClick:()=>historyStep('redo')};
+ const actionButton=a=><button key={a.id} type="button" aria-pressed={a.pressed} disabled={a.disabled} onClick={a.onClick}>{a.label}</button>;
+ const toolControls=showModes=><div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
+  {showModes&&modeActions.map(actionButton)}
+  {[undoAction,redoAction].map(actionButton)}
+  <label>Remove mark <select disabled={!mutable||!localMarks.length||!!path.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+m.kind}</option>)}</select></label>
+ </div>;
+ const viewControls=<div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing view">
+   {actionButton(fitAction)}
+   <button type="button" onClick={()=>zoom(1.25)} disabled={!dims} aria-label="Zoom in">+</button>
+   <button type="button" onClick={()=>zoom(.8)} disabled={!dims} aria-label="Zoom out">−</button>
+   <label><input type="checkbox" checked={filter} onChange={e=>{setFilter(e.target.checked);clearSelection();leaveRun();setGroupEdit('');}}/> Selected item only</label>
+   {actionButton(totalAction)}
+ </div>;
+ const fileControls=<>
   {workspaceTools}
-  <div className="coverage-toolbar coverage-actions" role="group" aria-label="Package actions">
-   <h2 id="estimate-package-title">Drawing coverage</h2>
-   <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>
+  <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing file actions">
+   {actionButton(saveAction)}
    <button type="button" disabled={busy||dirty||!marks.some(m=>m.kind==='marker'&&work.some(w=>w.id===m.item))} onClick={exportCounts}>Download count CSV</button>
    <button type="button" title="Internal PDF for the selected drawing. Save drawing marks before downloading." disabled={busy||dirty||!doc||revision===null} onClick={()=>op(exportTakeoff)}>Download takeoff PDF</button>
-   <button type="button" disabled={busy} onClick={()=>{if(!dirty||window.confirm('Leave without saving drawing marks?'))onBack();}}>Back to packages</button>
-   <button type="button" aria-expanded={showTotals} aria-controls="drawing-takeoff-totals" onClick={()=>showTotals?closeTotals():setShowTotals(true)}>{showTotals?'Hide takeoff totals':'Show takeoff totals'}</button>
+   <button type="button" disabled={busy} onClick={()=>{if(!(dirty||unfinished())||window.confirm('Leave without saving drawing marks or finishing the current trace?'))onBack();}}>Back to packages</button>
+  </div>
+ </>;
+ function changeDrawing(nextFile,nextPage){
+  if((path.length||annotation||armed||calibrating)&&!window.confirm('Switch sheets and discard the unfinished trace?'))return;
+  setFile(nextFile);setPage(nextPage);if(!groupEdit)clearSelection();leaveRun();
+ }
+ const navigation=  <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing navigation">
+   <strong>Drawing</strong>
+   <label>File <select aria-label="Drawing file" value={file} onChange={e=>changeDrawing(Number(e.target.value),1)}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>
+   <label>Sheet <select value={page} onChange={e=>changeDrawing(file,Number(e.target.value))}>{entry.files[file].sheets.map((s,i)=><option key={i} value={i+1}>{[s.number,s.title].filter(Boolean).join(' - ')||'Page '+(i+1)}</option>)}</select></label>
+  </div>;
+ const keepTools=preferences.keepToolsAbove||(!preferences.showRibbon&&!preferences.rightClickWheel);
+ const tabs=[
+  {id:'files',label:'Files',content:fileControls},
+  {id:'tools',label:'Tools',content:keepTools?<small>Drawing tools are pinned above the sheet.</small>:toolControls(true)},
+  {id:'view',label:'View',content:viewControls}
+ ];
+ function addTraceEvent(kind,point,details={}){
+  if(!mutable||mode!=='linear'||calibrating||lineMode!=='points'||!point)return;
+  if(kind==='vertical'){setAnnotation({point,kind:'rise',feet:''});setArmed('');return;}
+  try{
+   const next=finishTracePoints(path,point),index=next.length-1;
+   if(traceNotes.some(a=>a.index===index))throw Error('This point already has a route annotation. Undo it or choose another point.');
+   setPath(next);setTraceNotes(notes=>[...notes,{index,kind,...details}]);setArmed('');setAnnotation(null);setError('');
+   pane.current?.focus({preventScroll:true});
+  }catch(e){setError(e.message);}
+ }
+ function undoTracePoint(){
+  if(annotation){setAnnotation(null);return;}
+  const last=path.length-1;
+  if(traceNotes.some(a=>a.index===last)){setTraceNotes(notes=>notes.filter(a=>a.index!==last));return;}
+  setPath(path.slice(0,-1));
+ }
+ function openToolWheel(e){
+  if(!preferences.rightClickWheel||!dims||gesture.current||annotation||working||busy)return;
+  const rect=stage.current.getBoundingClientRect(),bounds=pane.current.getBoundingClientRect();
+  const fromKeyboard=!Number.isFinite(e.clientX)||(e.clientX===0&&e.clientY===0);
+  const x=fromKeyboard?(Math.max(bounds.left,rect.left)+Math.min(bounds.right,rect.right))/2:e.clientX;
+  const y=fromKeyboard?(Math.max(bounds.top,rect.top)+Math.min(bounds.bottom,rect.bottom))/2:e.clientY;
+  if(x<rect.left||x>rect.right||y<rect.top||y>rect.bottom)return;
+  e.preventDefault();
+  setWheel({x:Math.max(0,Math.min(bounds.width-4,x-bounds.left)),y:Math.max(0,Math.min(bounds.height-4,y-bounds.top)),point:normalizedPoint(x,y,rect)});
+ }
+ useEffect(()=>{
+  if(!wheel)return;
+  const owner=pane.current?.ownerDocument;
+  const dismiss=e=>{if(!e.target?.closest?.('[data-drawing-wheel]'))setWheel(null);};
+  owner?.addEventListener('pointerdown',dismiss);
+  return()=>owner?.removeEventListener('pointerdown',dismiss);
+ },[wheel]);
+ function runWheelAction(action){setWheel(null);action();pane.current?.focus({preventScroll:true});}
+ const tracing=mode==='linear'&&mutable&&!calibrating&&item&&lineMode==='points';
+ const wheelActions=tracing?[
+  {label:'Add box',onClick:()=>addTraceEvent('box',wheel.point)},
+  {label:'Rise/drop',onClick:()=>addTraceEvent('vertical',wheel.point)},
+  {label:'Undo point',disabled:!path.length,onClick:undoTracePoint},
+  {label:'Finish here',disabled:!path.length,onClick:()=>finishRoute(wheel.point)}
+ ]:(mode==='linear'&&path.length&&!calibrating?[
+  {label:'Finish run',disabled:path.length<2,onClick:()=>finishRoute()},
+  {label:'Undo point',onClick:undoTracePoint}
+ ]:modeActions.slice(0,7));
+ return <section className="coverage-controls">
+  <div className="coverage-toolbar coverage-actions" role="group" aria-label="Drawing Coverage header">
+   <h2 id="estimate-package-title">Drawing coverage</h2>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
   </div>
+  <DrawingCoverageRibbon preferences={preferences} setPreferences={setPreferences} tabs={tabs} actions={[...modeActions,fitAction,undoAction,redoAction,selectItemAction,totalAction,saveAction]} fallback={<>{fileControls}{viewControls}</>}/>
+  {navigation}
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Estimate controls">
    <strong>Estimate</strong>
-   <label>Work item <select value={item} onChange={e=>{selectSharedWork(e.target.value);clearSelection();setGroupEdit('');}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
-   {onCreateWorkItem&&<button type="button" disabled={!mutable} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
+   <label>Work item <select value={item} onChange={e=>{if((path.length||annotation||armed||calibrating)&&!window.confirm('Change work items and discard the unfinished trace?'))return;selectSharedWork(e.target.value);clearSelection();setGroupEdit('');}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
+   {onCreateWorkItem&&<button type="button" disabled={!mutable||!!unfinished()&&!newOpen} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
+   {active&&counts.total>0&&<button type="button" disabled={busy||!!unfinished()} onClick={()=>selectItemCounters(item)}>Select all {counts.total} item counters</button>}
    {isLinearWorkItem(active)?<p className="coverage-counts" aria-live="polite">Item total (whole set): {measuredLength||'—'} LF · Carried: {active.qty} LF</p>:<p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>}
 
   </div>
   {newOpen&&<form className="coverage-toolbar" onSubmit={createWork}><label>Draft description <input autoFocus value={newName} maxLength={160} onChange={e=>setNewName(e.target.value)} placeholder="e.g. Break-room receptacles"/></label><button disabled={!mutable||!newName.trim()}>{estimateDirty?'Save estimate & create and count':'Create and count'}</button><button type="button" disabled={busy} onClick={()=>setNewOpen(false)}>Cancel</button></form>}
-  <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing navigation">
-   <strong>Drawing</strong>
-   <label>File <select aria-label="Drawing file" value={file} onChange={e=>{setFile(Number(e.target.value));setPage(1);clearSelection();leaveRun();}}>{entry.files.map((f,i)=><option key={i} value={i}>{f.name}</option>)}</select></label>
-   <label>Sheet <select value={page} onChange={e=>{setPage(Number(e.target.value));clearSelection();leaveRun();}}>{entry.files[file].sheets.map((s,i)=><option key={i} value={i+1}>{[s.number,s.title].filter(Boolean).join(' - ')||'Page '+(i+1)}</option>)}</select></label>
-   <button type="button" onClick={fit} disabled={!dims}>Fit drawing</button><button type="button" onClick={()=>zoom(1.25)} disabled={!dims} aria-label="Zoom in">+</button><button type="button" onClick={()=>zoom(.8)} disabled={!dims} aria-label="Zoom out">−</button>
-   <label><input type="checkbox" checked={filter} onChange={e=>{setFilter(e.target.checked);clearSelection();leaveRun();setGroupEdit('');}}/> Selected item only</label>
-  </div>
-  <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
-   <strong>Tools</strong>
-   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={id==='linear'?!item:!['pan','select','select-run'].includes(id)&&(!mutable||!item||id==='count'&&isLinearWorkItem(active))} onClick={()=>{if(id!==mode){clearSelection();leaveRun();setGroupEdit('');}setMode(id);}}>{name}</button>)}
-   <button type="button" disabled={!mutable||!history.past.length} onClick={()=>historyStep('undo')}>Undo</button>
-   <button type="button" disabled={!mutable||!history.future.length} onClick={()=>historyStep('redo')}>Redo</button>
-   <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+m.kind}</option>)}</select></label>
-  </div>
+  {keepTools&&toolControls(true)}
   {['count','rectangle','highlight','linear'].includes(mode)&&<div className="coverage-toolbar" role="group" aria-label="New mark appearance">
    <label>Color <select value={color} onChange={e=>setColor(e.target.value)}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
    {mode==='linear'&&<>
@@ -546,7 +651,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
     <span aria-live="polite">{selected.length} selected</span>
     {hasUnavailableSource&&<span>Some counters have no current work item. Choose Move to to reassign them.</span>}
    </div>
-   {!groupEdit&&counterEditor}
+   {(!groupEdit||!showTotals)&&counterEditor}
   </>}
   {mode==='select-run'&&!groupEdit&&runEditor}
   {mode==='linear'&&<><div className="coverage-toolbar coverage-group" role="group" aria-label="Linear takeoff controls">
@@ -554,25 +659,44 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    <label>Trace <select value={lineMode} onChange={e=>setLineMode(e.target.value)}><option value="points">Point to point</option><option value="freehand">Freehand</option></select></label>
    <label>Units <select value={lengthUnit} onChange={e=>setLengthUnit(e.target.value)} disabled={calibrating}><option value="ft">Feet</option><option value="m">Meters</option></select></label>
    <label>Known length <input inputMode="decimal" size="5" value={known} onChange={e=>setKnown(e.target.value)} /></label>
-   <button type="button" disabled={!mutable||!dims||!(Number(known)>0)||calibrating} onClick={()=>{setError('');setPath([]);setCalibrating(true);}}>Set sheet scale</button>
+   <button type="button" disabled={!mutable||!dims||!(Number(known)>0)||calibrating} onClick={()=>{setError('');resetTrace();setCalibrating(true);}}>Set sheet scale</button>
    {sheetScale&&<button type="button" disabled={!mutable||calibrating} onClick={()=>setScales(v=>({...v,[sheetKey]:{cleared:true}}))}>Clear scale for now</button>}
-   <label>Manual run length <input inputMode="decimal" size="5" value={manual} onChange={e=>setManual(e.target.value)} disabled={calibrating}/></label>
-   <button type="button" disabled={!mutable||path.length<2||calibrating} onClick={finishRoute}>Finish run</button>
+   <label>Manual run length (total) <input inputMode="decimal" size="5" value={manual} onChange={e=>setManual(e.target.value)} disabled={calibrating}/></label>
+   <button type="button" disabled={!mutable||path.length<2||calibrating} onClick={()=>finishRoute()}>Finish run</button>
+   {tracing&&keepTools&&<><button type="button" aria-pressed={armed==='box'} onClick={()=>setArmed(armed==='box'?'':'box')}>Place box</button><button type="button" aria-pressed={armed==='vertical'} onClick={()=>setArmed(armed==='vertical'?'':'vertical')}>Place rise/drop</button></>}
+   {armed&&<small>Click the point to annotate.</small>}
+   {traceNotes.length>0&&<small>{traceNotes.length} route {traceNotes.length===1?'annotation':'annotations'}. Boxes are notes; enter manual length including any rise/drop.</small>}
    {previewLength&&<strong>Trace: {showLength(previewLength.distance,previewLength.unit)}</strong>}
-   <button type="button" disabled={!path.length&&!calibrating} onClick={()=>{setPath([]);setCalibrating(false);setManual('');}}>Cancel trace</button>
+   <button type="button" disabled={!path.length&&!calibrating&&!armed&&!annotation} onClick={resetTrace}>Cancel trace</button>
    <span>{calibrating?path.length?'Click the second known point.':'Click the first known point.':sheetScale?'Sheet scale set.':'No scale. Calibrate or enter the run length.'}</span>
   </div><div className="coverage-toolbar coverage-group" role="group" aria-label="Linear takeoff totals">
    <strong>This sheet: {showLength(routeTotal(sheetRoutes,shownUnit),shownUnit)} · Work item total: {showLength(routeTotal(itemRoutes,shownUnit),shownUnit)}</strong>
    {sheetRoutes.length>0&&<details><summary>{sheetRoutes.length} {sheetRoutes.length===1?'run':'runs'} on this sheet</summary>{sheetRoutes.map(m=><div key={m.id}><button type="button" onClick={()=>focusRun(m.id)}>R{m.runNumber} · {showLength(m.measurement.distance,m.measurement.unit)}</button> ({m.measurement.method})</div>)}</details>}
   </div></>}
+  {annotation&&<form className="coverage-toolbar coverage-group" aria-label="Rise or drop" onSubmit={e=>{
+   e.preventDefault();const feet=Number(annotation.feet);
+   if(!Number.isFinite(feet)||feet<=0||feet>10000){setError('Enter a vertical distance greater than 0 and at most 10,000 ft.');return;}
+   addTraceEvent(annotation.kind,annotation.point,{feet});
+  }}>
+   <label>Direction <select value={annotation.kind} onChange={e=>setAnnotation({...annotation,kind:e.target.value})}><option value="rise">Rise</option><option value="drop">Drop</option></select></label>
+   <label>Vertical feet <input autoFocus type="number" min=".001" max="10000" step="any" value={annotation.feet} onChange={e=>setAnnotation({...annotation,feet:e.target.value})}/></label>
+   <button type="submit" disabled={!mutable}>Add to run</button><button type="button" onClick={()=>{setAnnotation(null);setError('');pane.current?.focus({preventScroll:true});}}>Cancel</button>
+  </form>}
   {error&&<p className="coverage-hint" role="alert">{error}</p>}{!error&&status&&<p className="coverage-hint" role="status">{status}</p>}
   <p className="coverage-hint">WASD or arrows pan; scroll zooms. In Select counter, Shift-click to add or remove counters. Choose Select run to click a numbered route.</p>
   <div className="drawing-view-with-totals"><div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
-   onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
+   onContextMenu={openToolWheel} onKeyDown={e=>{
+    if(e.key==='Escape'&&wheel){e.preventDefault();e.stopPropagation();setWheel(null);pane.current?.focus({preventScroll:true});}
+    if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10')openToolWheel(e);
+   }} onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
    <div ref={stage} className="coverage-sheet" style={{width:dims?.width??1,height:dims?.height??1,transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')',visibility:dims?'visible':'hidden'}}>
     <canvas ref={canvas} aria-label={'Drawing page '+page}/>
-    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),(mode==='select'&&selectedSet.has(m.id))||(mode==='select-run'&&runId===m.id),view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
+    <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),(mode==='select'&&selectedSet.has(m.id))||(mode==='select-run'&&runId===m.id),view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight,annotations:traceNotes},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
    </div>
+   {wheel&&<div data-drawing-wheel className="coverage-tool-wheel" role="group" aria-label="Drawing tool wheel" style={{'--wheel-x':wheel.x+'px','--wheel-y':wheel.y+'px'}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();}}>
+    <div className="coverage-tool-wheel-center"><button type="button" autoFocus aria-label="Close tool wheel" onClick={()=>runWheelAction(()=>{})}>×</button></div>
+    {wheelActions.map((a,i)=><button key={a.label} type="button" disabled={a.disabled} aria-pressed={a.pressed} style={{'--wheel-angle':(i/wheelActions.length*360)+'deg'}} onClick={()=>runWheelAction(a.onClick)}>{a.label}</button>)}
+   </div>}
   </div>{showTotals&&<aside id="drawing-takeoff-totals" className="drawing-totals-sidebar" aria-label="Takeoff totals by work item">
    <header><strong>Takeoff totals</strong><button type="button" aria-label="Close takeoff totals" onClick={closeTotals}>Close</button></header>
    <div className="takeoff-bulk">
@@ -598,6 +722,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
      {hasSavedDraft(row.id)&&<small>Resume saved edits in the estimate before applying totals here.</small>}
      {target&&!isLinearWorkItem(target)&&!row.count&&<small>For material-only footage, link the run from its LF material line in the estimate.</small>}
      <div className="takeoff-row-actions">
+      {row.count>0&&<button type="button" disabled={busy||!!unfinished()} aria-label={'Select all counters for '+row.title} onClick={()=>selectItemCounters(row.id)}>Select all {row.count}</button>}
       <button type="button" disabled={!mutable} aria-label={'Edit takeoff for '+row.title} onClick={()=>editTakeoffRow(row)}>Edit</button>
       <button type="button" disabled={!mutable||!work.some(w=>w.id!==row.id)} aria-label={'Link takeoff marks for '+row.title} aria-expanded={linkRow===row.id} onClick={()=>{setLinkTarget('');setLinkRow(linkRow===row.id?'':row.id);}}>Link</button>
       <button type="button" disabled={!mutable||!onApplyQuantities||!update} onClick={()=>applyTotals([update])}>{update?'Apply '+showLength(update.quantity,update.unit):'Apply total'}</button>
