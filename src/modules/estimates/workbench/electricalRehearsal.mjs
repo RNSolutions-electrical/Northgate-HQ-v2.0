@@ -1,4 +1,5 @@
 import {beginWorkEdit,saveWorkDraft} from './blankWorkEditing.mjs';
+import {builderCatalogueProvenance} from './sharedWorkItems.mjs';
 import {groupLabel,quoteReview,runReview} from './electricalBeta.mjs';
 const clean=v=>typeof v==='string'?v.trim():'';
 export function buildRehearsalDraft(document,workspace,uuid){
@@ -20,7 +21,7 @@ export function buildRehearsalDraft(document,workspace,uuid){
   edit.item.lines=review.rows.map(l=>{
    const covered=cover.get(clean(l.scope).toLowerCase());
    return {id:uuid(),catalogueId:l.catalogueId||'',name:clean(l.name).slice(0,160)||'Unnamed resource',qty:l.quantity??'',unit:l.unit||'EA',price:covered?0:l.price===''?null:l.price,hours:l.hours===''?null:l.hours,
-    blankResourceKind:'material',stage:'Rough-in',fixed:true,
+    blankResourceKind:'material',stage:'Rough-in',fixed:true,...builderCatalogueProvenance(l),
     notes:[l.notes,l.materialCode?'Source code: '+l.materialCode:'',covered?'Material covered by separate quote '+[covered.vendor,covered.ref].filter(Boolean).join(' ')+'. Labor retained.':''].filter(Boolean).join('\n')};
   });
   next=saveWorkDraft(next,edit);

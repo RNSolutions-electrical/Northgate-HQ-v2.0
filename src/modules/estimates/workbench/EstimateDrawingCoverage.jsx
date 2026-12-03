@@ -1,6 +1,7 @@
 import DrawingAssemblyActions from './DrawingAssemblyActions.jsx';
 import {useDrawingCoveragePreferences} from './DrawingCoverageRibbon.jsx';
 import EstimatorRibbon,{workspaceFavoriteCommands} from './EstimatorRibbon.jsx';
+import RibbonGlyph from './RibbonGlyph.jsx';
 import {finishTracePoints,traceAnnotations,traceMeasurement,workItemCounterIds} from './drawingTraceTools.mjs';
 import {drawingStartPage} from '../app/drawingPosition.mjs';
 import {drawingCountPreview} from '../app/estimatorApp.mjs';
@@ -9,6 +10,7 @@ import {isLinearWorkItem} from './drawingCoverage.mjs';
 import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem,numberRuns,runChoices,runMidpoint,nearestRun,translateRun} from './linearTakeoff.mjs';
 import React,{useEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
+import {shouldPanDrawGesture,markAtDrawingPoint} from './drawingMarkInteraction.mjs';
 import {counterPending} from './electricalCounterHandoff.mjs';
 const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter'],['linear','Linear Takeoff'],['select-run','Select run']];
 const read = r=>{if(r.error)throw Error(r.error.message);return r.data;};
@@ -65,6 +67,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
  const {file:resumeFile,page:resumePage}=drawingStartPage(entry.files,resume);
  const [item,setItem]=useState(()=>work.some(w=>w.id===resume?.item)?resume.item:preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(resumeFile),[page,setPage]=useState(resumePage),[mode,setMode]=useState((resume?.mode==='count'||preferCount)&&!readOnly?'count':'pan'),[color,setColor]=useState(preferences.defaultColor||COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
+ const [movingCounter,setMovingCounter]=useState('');
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
  const [style,setStyle]=useState(()=>counterStyle({markerShape:preferences.defaultCounterShape,markerSize:preferences.defaultCounterSize}));
  useEffect(()=>{setColor(preferences.defaultColor||COVERAGE_COLORS[0]);},[actorId,preferences.defaultColor]);
@@ -133,21 +136,21 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  useEffect(()=>{
   if(!selectedSharedItemId||!selectedSharedItemToken||followedSelection.current===selectedSharedItemToken)return;
   const target=work.find(w=>w.id===selectedSharedItemId);
-  if(!target||busy||gesture.current||path.length||assemblyOpen||annotation||armed||calibrating||working||movingRun||runEdit||groupEdit||selectedIds.length||newOpen)return;
+  if(!target||busy||gesture.current||path.length||assemblyOpen||annotation||armed||calibrating||working||movingRun||movingCounter||runEdit||groupEdit||selectedIds.length||newOpen)return;
   followedSelection.current=selectedSharedItemToken;
   if(item!==target.id){
    setItem(target.id);
    if(mode==='count'&&isLinearWorkItem(target))setMode('pan');
    setStatus('Selected '+target.name+' from another estimator window.');
   }
- },[selectedSharedItemId,selectedSharedItemToken,work,busy,path,assemblyOpen,annotation,armed,calibrating,working,movingRun,runEdit,groupEdit,selectedIds,newOpen,item,mode]);
+ },[selectedSharedItemId,selectedSharedItemToken,work,busy,path,assemblyOpen,annotation,armed,calibrating,working,movingRun,movingCounter,runEdit,groupEdit,selectedIds,newOpen,item,mode]);
  useEffect(()=>{
   if(!counterPending(counterRequest)||handledCounter.current===counterRequest.id)return;
   const reply=(level,message)=>{handledCounter.current=counterRequest.id;counterRequest.reply(level,message);};
-  if(readOnly){reply('fallback','The drawing is open in the estimate tab, but it’s read-only.');return;}
-  if(error&&(!dims||revision===null)){reply('fallback','The drawing counter couldn’t load. Check the error in the estimate tab.');return;}
-  if(busy||gesture.current||path.length||assemblyOpen||annotation||armed||calibrating||working||newOpen||movingRun||runEdit||selectedIds.length||groupEdit){
-   reply('fallback','Finish your active drawing action in the estimate tab, then try Count again. Your sheet and marks were left alone.');return;
+  if(readOnly){reply('fallback','This drawing is read-only.');return;}
+  if(error&&(!dims||revision===null)){reply('fallback','The drawing counter couldn’t load. Check the error in Drawings.');return;}
+  if(busy||gesture.current||path.length||assemblyOpen||annotation||armed||calibrating||working||newOpen||movingRun||movingCounter||runEdit||selectedIds.length||groupEdit){
+   reply('fallback','Finish your active drawing action in Drawings, then try Count again. Your sheet and marks were left alone.');return;
   }
   if(!dims||revision===null)return;
   // An explicit handoff can select the named item; never change the PDF/sheet.
@@ -164,7 +167,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   // A new viewer selects an item only if exactly one countable item exists.
   if(active&&isLinearWorkItem(active)){
    setStatus('Choose a device or fixture work item, then click Count devices.');
-   reply('selection','The current drawing work item is measured in linear feet. Choose a countable work item in the estimate tab; the current selection was kept.');
+   reply('selection','The current drawing work item is measured in linear feet. Choose a countable work item in Drawings; the current selection was kept.');
    return;
   }
   const nextItem=active?.id;
@@ -172,16 +175,17 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   setMode('count');
   if(nextItem){
    setStatus('Count devices is ready. Drawing marks aren’t saved or applied automatically.');
-   reply('ready','Count devices is ready on the estimate tab. Switch to that monitor to place counters.');
+   reply('ready','Count devices is ready on Drawings. Switch to that monitor to place counters.');
   }else{
    setStatus('Choose a work item to count'+(onCreateWorkItem?', or explicitly create a draft work item.':'.'));
-   reply('selection','Drawings is open on the estimate tab. Select a countable work item before placing counters.');
+   reply('selection','Select a countable work item in Drawings before placing counters.');
   }
- },[counterRequest,readOnly,error,dims,revision,busy,path,assemblyOpen,annotation,armed,calibrating,working,newOpen,movingRun,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem,work]);
+ },[counterRequest,readOnly,error,dims,revision,busy,path,assemblyOpen,annotation,armed,calibrating,working,newOpen,movingRun,movingCounter,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem,work]);
 
  const counts=countsFor(marks,item,file,page);
  const visible=filterSheetMarks(marks,file,page,filter?item:undefined);
  const localMarks=visible.filter(m=>m.item===item);
+ const removableNotes=localMarks.filter(m=>m.kind!=='marker'&&m.kind!=='linear');
  const selectedSet=new Set(selectedIds);
  const selected=mode==='select'?(groupEdit?marks:visible).filter(m=>m.kind==='marker'&&selectedSet.has(m.id)):[];
  const hasUnavailableSource=selected.some(m=>!work.some(w=>w.id===m.item));
@@ -291,7 +295,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  useEffect(()=>{onRememberPosition?.({packageId:entry.id,file,page,item,mode});},[onRememberPosition,entry.id,file,page,item,mode]);
  useEffect(()=>{
   if(!onCountPreview||revision===null)return;
-  onCountPreview(drawingCountPreview(active,marks,entry.files?.[file]?.sheets?.[page-1]?.label||'Sheet '+page,dirty));
+  onCountPreview({...drawingCountPreview(active,marks,entry.files?.[file]?.sheets?.[page-1]?.label||'Sheet '+page,dirty),itemId:active?.id||null,packageId:entry.id});
  },[onCountPreview,active,marks,entry,file,page,dirty,revision]);
  useEffect(()=>()=>onCountPreview?.(null),[onCountPreview]);
  function change(next){
@@ -307,7 +311,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  function historyStep(type){
   setHistory(h=>changeMarkHistory(h,type));leaveRun();setStatus('');pane.current?.focus({preventScroll:true});
  }
- function clearSelection(){setSelectedIds([]);setBatch(unchanged);}
+ function clearSelection(){setSelectedIds([]);setBatch(unchanged);setMovingCounter('');}
  function selectItemCounters(id){
   const ids=workItemCounterIds(marks,id);
   if(!ids.length||busy||unfinished())return;
@@ -315,7 +319,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   setStatus('Selected '+ids.length+' '+(ids.length===1?'counter':'counters')+' for this work item across the drawing set.');
  }
  function pickCounter(id,additive=false){
-  setSelectedIds(ids=>toggleCounterSelection(ids,id,additive));setBatch(unchanged);
+  setMovingCounter('');setSelectedIds(ids=>toggleCounterSelection(ids,id,additive));setBatch(unchanged);
  }
  function editSelection(){
   if(!mutable||!modified)return;
@@ -371,7 +375,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
    return;
   }
   const hit=stage.current.getBoundingClientRect(),pt=normalizedPoint(...xy,hit),travel=distance(xy,initial.current);
-  if(g.kind==='pan'||((['select','select-run'].includes(g.kind)||g.kind==='linear'&&(lineMode==='points'||calibrating))&&(g.far||travel>6))||g.pinched||(g.kind==='count'&&(g.far||travel>6))){
+  if(g.kind==='pan'||((['select','select-run'].includes(g.kind)||g.kind==='linear'&&(lineMode==='points'||calibrating))&&(g.far||travel>6))||g.pinched||(g.kind==='count'&&(g.far||shouldPanDrawGesture(g.kind,travel)))){
    if((g.kind==='count'||['select','select-run'].includes(g.kind)||g.kind==='linear')&&!g.far&&!g.pinched)move(xy[0]-initial.current[0],xy[1]-initial.current[1]);else move(xy[0]-old[0],xy[1]-old[1]);
    g.far=true;
   }else if(g.kind==='linear'&&lineMode==='freehand'&&!calibrating){
@@ -390,7 +394,16 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   if(canceled||g.pinched||!dims)return;
   const xy=[e.clientX,e.clientY],travel=distance(xy,initial.current);
   if(g.kind==='select'){
-   if(!g.far&&travel<=6)pickCounter(nearestCounter(visible,...xy,stage.current.getBoundingClientRect(),sequence),multi||e.shiftKey);
+   if(!g.far&&travel<=6){
+    if(movingCounter){
+     const mark=visible.find(m=>m.id===movingCounter&&m.kind==='marker');
+     if(mutable&&mark&&work.some(w=>w.id===mark.item)){
+      change(marks.map(m=>m.id===mark.id?{...m,points:[g.point]}:m));
+      setStatus('Counter repositioned. Save drawing marks to keep the move.');
+     }
+     setMovingCounter('');
+    }else pickCounter(nearestCounter(visible,...xy,stage.current.getBoundingClientRect(),sequence),multi||e.shiftKey);
+   }
    return;
   }
   if(g.kind==='select-run'){
@@ -408,7 +421,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
    else if(travel>6||g.trace.length){setTraceNotes([]);setPath([g.point,...g.trace,normalizedPoint(...xy,stage.current.getBoundingClientRect())]);}
    return;
   }
-  const kind=pointerIntent(g.kind,g.far?7:travel,1,g.button);
+  const kind=g.kind==='count'?(g.far||shouldPanDrawGesture(g.kind,travel)?'pan':'marker'):pointerIntent(g.kind,g.far?7:travel,1,g.button);
   if(kind==='marker'&&isLinearWorkItem(active)){setError('Choose a countable work item before placing a counter.');return;}
   if(kind==='pan'||(kind!=='marker'&&travel<6))return;
   const endpoint=normalizedPoint(...xy,stage.current.getBoundingClientRect());
@@ -445,7 +458,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:history.marks}));
   setRevision(v);setSavedMarks(history.marks);onSaved?.();
  }
- const unfinished=()=>gesture.current||path.length>0||assemblyOpen||armed||annotation||calibrating||working||movingRun||runEdit||newName.trim()||(manual!==''&&mode==='linear');
+ const unfinished=()=>gesture.current||path.length>0||assemblyOpen||armed||annotation||calibrating||working||movingRun||movingCounter||runEdit||newName.trim()||(manual!==''&&mode==='linear');
  useImperativeHandle(workspaceRef,()=>({
   refreshBlocker(){
    if(busy)return 'Wait for the drawing operation to finish.';
@@ -500,8 +513,8 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  }
  function closeTotals(){setShowTotals(false);if(groupEdit){setGroupEdit('');clearSelection();leaveRun();}}
  const counterEditor=(   <div className="coverage-toolbar" role="group" aria-label="Edit selected counters">
-    <label>Move to <select disabled={!mutable||!selected.length} value={batch.item} onChange={e=>setBatch({...batch,item:e.target.value})}><option value="">Keep work item</option>{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}{w.drawingDraft?' (draft)':''}</option>)}</select></label>
-    <label>Color <select disabled={!mutable||!selected.length} value={batch.color} onChange={e=>setBatch({...batch,color:e.target.value})}><option value="">Keep color</option>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+    <label>Move to <select data-mark-field="counter-move" disabled={!mutable||!selected.length} value={batch.item} onChange={e=>setBatch({...batch,item:e.target.value})}><option value="">Keep work item</option>{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}{w.drawingDraft?' (draft)':''}</option>)}</select></label>
+    <label>Color <select data-mark-field="counter-edit" disabled={!mutable||!selected.length} value={batch.color} onChange={e=>setBatch({...batch,color:e.target.value})}><option value="">Keep color</option>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
     <label>Counter shape <select disabled={!mutable||!selected.length} value={batch.markerShape} onChange={e=>setBatch({...batch,markerShape:e.target.value})}><option value="">Keep shape</option>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
     <label>Counter size <select disabled={!mutable||!selected.length} value={batch.markerSize} onChange={e=>setBatch({...batch,markerSize:e.target.value})}><option value="">Keep size</option>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
     <button type="button" disabled={!mutable||!modified} onClick={editSelection}>Apply edits</button>
@@ -511,7 +524,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
    <label>Run <select value={pickedRun?.id||''} onChange={e=>focusRun(e.target.value,!!groupEdit)}><option value="">Choose or click a run</option>{runs.filter(run=>!groupEdit||run.item===groupEdit).map(run=><option key={run.id} value={run.id}>R{run.number} · {run.feet} LF · {work.find(w=>w.id===run.item)?.name||'Unavailable work item'} · {run.location}</option>)}</select></label>
    {pickedRun&&runEdit&&<>
     <label>Move to work item <select disabled={!mutable} value={runEdit.item} onChange={e=>setRunEdit({...runEdit,item:e.target.value})}>{!work.some(w=>w.id===runEdit.item)&&<option value={runEdit.item}>Unavailable work item</option>}{work.map(w=><option key={w.id} value={w.id}>{w.name||'Untitled work item'}</option>)}</select></label>
-    <label>Color <select disabled={!mutable} value={runEdit.color} onChange={e=>setRunEdit({...runEdit,color:e.target.value})}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
+    <label>Color <select data-mark-field="run-edit" disabled={!mutable} value={runEdit.color} onChange={e=>setRunEdit({...runEdit,color:e.target.value})}>{COVERAGE_COLORS.map((c,i)=><option key={c} value={c}>{colorNames[i]}</option>)}</select></label>
     <label>Line type <select disabled={!mutable} value={runEdit.linePattern} onChange={e=>setRunEdit({...runEdit,linePattern:e.target.value})}>{LINE_PATTERNS.map(v=><option key={v}>{v}</option>)}</select></label>
     <label>Thickness <select disabled={!mutable} value={runEdit.lineWeight} onChange={e=>setRunEdit({...runEdit,lineWeight:e.target.value})}>{Object.keys(LINE_WEIGHTS).map(v=><option key={v}>{v}</option>)}</select></label>
     <label>Length <select disabled={!mutable} value={runEdit.basis} onChange={e=>setRunEdit({...runEdit,basis:e.target.value})}><option value="keep">Keep {showLength(pickedRun.measurement.distance,pickedRun.measurement.unit)}</option><option value="manual">Enter manually</option><option value="calibrated" disabled={!sheetScale}>Recalculate from sheet scale</option></select></label>
@@ -535,11 +548,11 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  const saveAction={id:'save-drawing-marks',label:'Save drawing marks',disabled:!mutable||!dirty||!!unfinished(),onClick:()=>op(async()=>{await save();setStatus('Drawing marks saved.');})};
  const undoAction={id:'undo',label:'Undo',disabled:!mutable||(!history.past.length&&!path.length)||!!annotation,onClick:()=>path.length?undoTracePoint():historyStep('undo')};
  const redoAction={id:'redo',label:'Redo',disabled:!mutable||!history.future.length||!!path.length,onClick:()=>historyStep('redo')};
- const actionButton=a=><button key={a.id} type="button" aria-pressed={a.pressed} disabled={a.disabled} onClick={a.onClick}>{a.label}</button>;
+ const actionButton=a=><button key={a.id} type="button" aria-pressed={a.pressed} disabled={a.disabled} onClick={a.onClick}><RibbonGlyph id={a.id}/>{a.label}</button>;
  const toolControls=showModes=><div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
   {showModes&&modeActions.map(actionButton)}
   {[undoAction,redoAction].map(actionButton)}
-  <label>Remove mark <select disabled={!mutable||!localMarks.length||!!path.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+m.kind}</option>)}</select></label>
+  {(!modern||removableNotes.length>0)&&<label>{modern?'Remove annotation':'Remove mark'} <select disabled={!mutable||!(modern?removableNotes:localMarks).length||!!path.length} value="" onChange={e=>{if(!e.target.value)return;change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">{modern?'Choose annotation':'Choose mark'}</option>{(modern?removableNotes:localMarks).map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+(m.kind==='rectangle'?'Coverage box':m.kind==='highlight'?'Highlight':m.kind)}</option>)}</select></label>}
  </div>;
  const viewControls=<div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing view">
    {actionButton(fitAction)}
@@ -578,7 +591,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
    onUseAsNew={active?.drawingDraft?assembly=>copyAssembly(assembly,null):undefined}/>}]:[])
  ];
  async function copyAssembly(assembly,target){
-  if(!mutable||gesture.current||path.length||annotation||armed||calibrating||working||movingRun||runEdit||newName.trim())throw Error('Finish the current drawing action first.');
+  if(!mutable||gesture.current||path.length||annotation||armed||calibrating||working||movingRun||movingCounter||runEdit||newName.trim())throw Error('Finish the current drawing action first.');
   const id=await assemblyTools.onUse(assembly,target);
   selectSharedWork(id);setStatus('Assembly copied to a work draft. Drawing marks and estimate totals are unchanged.');
  }
@@ -606,7 +619,9 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   const y=fromKeyboard?(Math.max(bounds.top,rect.top)+Math.min(bounds.bottom,rect.bottom))/2:e.clientY;
   if(x<rect.left||x>rect.right||y<rect.top||y>rect.bottom)return;
   e.preventDefault();
-  setWheel({x:Math.max(0,Math.min(bounds.width-4,x-bounds.left)),y:Math.max(0,Math.min(bounds.height-4,y-bounds.top)),point:normalizedPoint(x,y,rect)});
+  // During a trace or move, right click keeps the existing trace tools instead of switching marks.
+  const target=fromKeyboard||path.length||armed||calibrating||movingRun||movingCounter||assemblyOpen||newOpen?null:markAtDrawingPoint(visible,x,y,rect,sequence);
+  setWheel({target,x:Math.max(0,Math.min(bounds.width-4,x-bounds.left)),y:Math.max(0,Math.min(bounds.height-4,y-bounds.top)),point:normalizedPoint(x,y,rect)});
  }
  useEffect(()=>{
   if(!wheel)return;
@@ -617,7 +632,37 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  },[wheel]);
  function runWheelAction(action){setWheel(null);action();pane.current?.focus({preventScroll:true});}
  const tracing=mode==='linear'&&mutable&&!calibrating&&item&&lineMode==='points';
- const wheelActions=tracing?[
+ function selectWheelMark(mark,operation){
+  if(!visible.some(m=>m.id===mark.id)||busy)return;
+  const isRun=mark.kind==='linear';
+  if(operation==='delete'){
+   if(!mutable)return;
+   change(marks.filter(m=>m.id!==mark.id));clearSelection();leaveRun();
+   setStatus((isRun?'Run':'Counter')+' removed. Undo to bring it back, or save drawing marks.');
+   return;
+  }
+  clearSelection();leaveRun();setGroupEdit('');
+  if(isRun){focusRun(mark.id,true);if(operation==='move')setMovingRun(true);}
+  else{
+   setMode('select');setMulti(false);setSelectedIds([mark.id]);
+   if(operation==='move')setMovingCounter(mark.id);
+  }
+  if(operation==='edit'||operation==='assign'){
+   const container=pane.current?.closest('.coverage-controls'),field=isRun?'run-edit':operation==='assign'?'counter-move':'counter-edit';
+   pane.current?.ownerDocument.defaultView?.requestAnimationFrame(()=>container?.querySelector('[data-mark-field="'+field+'"]')?.focus());
+  }
+ }
+ const targetMark=wheel?.target&&visible.find(m=>m.id===wheel.target);
+ const markKind=targetMark?.kind==='linear'?'run':'counter';
+ const canReposition=!!targetMark&&work.some(w=>w.id===targetMark.item);
+ const targetActions=targetMark&&[
+  {id:'select',label:'Select '+markKind,onClick:()=>selectWheelMark(targetMark,'select')},
+  {id:'edit',label:'Edit '+markKind,disabled:!mutable,onClick:()=>selectWheelMark(targetMark,'edit')},
+  {id:'move',label:'Move '+markKind,disabled:!mutable||!canReposition,onClick:()=>selectWheelMark(targetMark,'move')},
+  ...(markKind==='counter'?[{id:'move',label:'Move to item',disabled:!mutable||!work.length,onClick:()=>selectWheelMark(targetMark,'assign')}]:[]),
+  {id:'delete',label:'Delete '+markKind,disabled:!mutable,onClick:()=>selectWheelMark(targetMark,'delete')}
+ ];
+ const wheelActions=targetActions||(tracing?[
   {label:'Add box',onClick:()=>addTraceEvent('box',wheel.point)},
   {label:'Rise/drop',onClick:()=>addTraceEvent('vertical',wheel.point)},
   {label:'Undo point',disabled:!path.length,onClick:undoTracePoint},
@@ -625,7 +670,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  ]:(mode==='linear'&&path.length&&!calibrating?[
   {label:'Finish run',disabled:path.length<2,onClick:()=>finishRoute()},
   {label:'Undo point',onClick:undoTracePoint}
- ]:modeActions.slice(0,7));
+ ]:modeActions.slice(0,7)));
  const workspaceCommands=workspaceFavoriteCommands(workspaceActions,'Counter');
  const ribbonSaveCommands=workspaceCommands.length?workspaceCommands:[{...saveAction,id:'save',label:'Save'}];
  return <section className="coverage-controls">
@@ -669,6 +714,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
     <span aria-live="polite">{selected.length} selected</span>
     {hasUnavailableSource&&<span>Some counters have no current work item. Choose Move to to reassign them.</span>}
    </div>
+   {movingCounter&&<p role="status">Click the new counter position. <button type="button" onClick={()=>setMovingCounter('')}>Cancel move</button></p>}
    {(!groupEdit||!showTotals)&&counterEditor}
   </>}
   {mode==='select-run'&&!groupEdit&&runEditor}
@@ -705,15 +751,16 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
   <div className="drawing-view-with-totals"><div ref={pane} className="coverage-viewport" tabIndex={0} role="region" aria-label="Drawing viewer" data-mode={mode}
    onContextMenu={openToolWheel} onKeyDown={e=>{
     if(e.key==='Escape'&&wheel){e.preventDefault();e.stopPropagation();setWheel(null);pane.current?.focus({preventScroll:true});}
+    else if(e.key==='Escape'&&(movingCounter||movingRun)){e.preventDefault();e.stopPropagation();setMovingCounter('');setMovingRun(false);}
     if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10')openToolWheel(e);
    }} onPointerDown={pdown} onPointerMove={pmove} onPointerUp={e=>pup(e)} onPointerCancel={e=>pup(e,true)} onLostPointerCapture={e=>{if(pointers.current.has(e.pointerId))pup(e,true);}}>
    <div ref={stage} className="coverage-sheet" style={{width:dims?.width??1,height:dims?.height??1,transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')',visibility:dims?'visible':'hidden'}}>
     <canvas ref={canvas} aria-label={'Drawing page '+page}/>
     <svg aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none">{visible.map(m=>overlay(m,dims,sequence.get(m.id),(mode==='select'&&selectedSet.has(m.id))||(mode==='select-run'&&runId===m.id),view.scale))}{mode==='linear'&&path.length>0&&overlay({id:'linear-path',kind:'linear',points:path,color:calibrating?'#ad6b00':color,linePattern:calibrating?'solid':linePattern,lineWeight,annotations:traceNotes},dims,null,false,view.scale)}{working&&overlay(working,dims,null,false,view.scale)}</svg>
    </div>
-   {wheel&&<div data-drawing-wheel className="coverage-tool-wheel" role="group" aria-label="Drawing tool wheel" style={{'--wheel-x':wheel.x+'px','--wheel-y':wheel.y+'px'}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();}}>
+   {wheel&&<div data-drawing-wheel className="coverage-tool-wheel" role="group" aria-label={targetMark?'Actions for this '+markKind:'Drawing tool wheel'} style={{'--wheel-x':wheel.x+'px','--wheel-y':wheel.y+'px'}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();}}>
     <div className="coverage-tool-wheel-center"><button type="button" autoFocus aria-label="Close tool wheel" onClick={()=>runWheelAction(()=>{})}>×</button></div>
-    {wheelActions.map((a,i)=><button key={a.label} type="button" disabled={a.disabled} aria-pressed={a.pressed} style={{'--wheel-angle':(i/wheelActions.length*360)+'deg'}} onClick={()=>runWheelAction(a.onClick)}>{a.label}</button>)}
+    {wheelActions.map((a,i)=><button key={a.label} type="button" disabled={a.disabled} aria-pressed={a.pressed} style={{'--wheel-angle':(i/wheelActions.length*360)+'deg'}} onClick={()=>runWheelAction(a.onClick)}><RibbonGlyph id={a.id}/>{a.label}</button>)}
    </div>}
   </div>{showTotals&&<aside id="drawing-takeoff-totals" className="drawing-totals-sidebar" aria-label="Takeoff totals by work item">
    <header><strong>Takeoff totals</strong><button type="button" aria-label="Close takeoff totals" onClick={closeTotals}>Close</button></header>

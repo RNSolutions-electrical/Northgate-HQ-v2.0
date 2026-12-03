@@ -1,3 +1,4 @@
+import RibbonGlyph from '../workbench/RibbonGlyph.jsx';
 import {useEffect,useId,useRef,useState} from 'react';
 import {drawingPreviewChannel,estimatorManifestPath} from './estimatorApp.mjs';
 import './estimator-app.css';
@@ -19,34 +20,39 @@ export function EstimatorInstall(){
   if(!prompt){setHelp(x=>!x);return;}
   try {await prompt.prompt();} catch {setHelp(true);}
   window.__hqEstimatorInstallPrompt=null;setPrompt(null);
- }}>Install Estimator App</button>{help&&<p>In Edge or Chrome, use the install icon in the address bar or the browser menu and choose <strong>Install this site as an app</strong>. The app uses your existing staging sign-in.</p>}</div>;
+ }}><RibbonGlyph id="install"/>Install Estimator App</button>{help&&<p>In Edge or Chrome, use the install icon in the address bar or the browser menu and choose <strong>Install this site as an app</strong>. The app uses your existing staging sign-in.</p>}</div>;
 }
 
-export function CounterPreview({storageKey}){
- const [data,setData]=useState(null),[visible,setVisible]=useState(false);
- const previewId=useId();
+export function useDrawingCounterPreview(storageKey){
+ const [snapshot,setSnapshot]=useState(null);
  useEffect(()=>{
-  setData(null);
+  setSnapshot(null);
   if(!storageKey||!window.BroadcastChannel)return;
   const ch=new BroadcastChannel(drawingPreviewChannel(storageKey));
   let expires;
   ch.onmessage=({data:m})=>{
-   if(m?.type==='closed'){clearTimeout(expires);setData(null);}
+   if(m?.type==='closed'){clearTimeout(expires);setSnapshot(null);}
    if(m?.type==='preview'&&typeof m.preview?.item==='string'&&typeof m.preview?.sheet==='string'&&
      (m.preview.quantity===null||Number.isSafeInteger(m.preview.quantity))){
-    clearTimeout(expires);setData(m.preview);expires=setTimeout(()=>setData(null),9000);
+    clearTimeout(expires);setSnapshot({storageKey,data:m.preview});expires=setTimeout(()=>setSnapshot(null),9000);
    }
   };
   ch.postMessage({type:'request'});
   return()=>{clearTimeout(expires);ch.close();};
  },[storageKey]);
+ return snapshot?.storageKey===storageKey?snapshot?.data:null;
+}
+
+export function CounterPreview({data}){
+ const [visible,setVisible]=useState(false);
+ const previewId=useId();
  return <div className="est-count-control">
   <button type="button" className="secondary-button" aria-expanded={visible} aria-controls={previewId} onClick={()=>setVisible(value=>!value)}>
-   {visible?'Hide counter preview':'Show counter preview'}
+   <RibbonGlyph id="preview"/>{visible?'Hide counter preview':'Show counter preview'}
   </button>
   <div id={previewId}>
   {visible&&<div className="est-count-preview" role="status">
-  {data ? (data.item ? <><strong>{data.item}: {data.quantity} counted</strong>{data.sheet&&' · '+data.sheet} · {data.dirty?'Unsaved drawing marks':'Drawing count'} · not applied to pricing</>
+  {data ? (data.item ? <><strong>{data.item}: {data.quantity} counted</strong> · drawing package · {data.dirty?'Unsaved drawing marks':'Drawing count'} · not applied to pricing</>
     : <>Drawings connected. Choose a work item in the Drawings window.</>) : <>No drawing counter connected.</>}
   </div>}
   </div>

@@ -1,10 +1,11 @@
+import RibbonGlyph from './RibbonGlyph.jsx';
 import EstimatorRibbon,{workspaceFavoriteCommands} from './EstimatorRibbon.jsx';
 import DrawingAssemblyActions from './DrawingAssemblyActions.jsx';
 import {applyDrawingAssembly} from './drawingAssemblyDraft.mjs';
 import {useWorkItemSelection} from '../app/useWorkItemSelection.js';
 import {drawingPositionKey,readDrawingPosition,recordDrawingPosition} from '../app/drawingPosition.mjs';
 import WorkspaceActions,{useWorkspaceActions} from '../app/WorkspaceActions.jsx';
-import {CounterPreview,EstimatorInstall,openEstimatorCompanion,useCounterPublisher} from '../app/EstimatorAppControls.jsx';
+import {CounterPreview,EstimatorInstall,openEstimatorCompanion,useCounterPublisher,useDrawingCounterPreview} from '../app/EstimatorAppControls.jsx';
 import {estimatorPanel,estimatorPanelLabels,estimatorWindowPath,isEstimatorWindow,isLegacyEstimator,supportsModernEstimator} from '../app/estimatorApp.mjs';
 import { WorkspaceLoading } from '../../../components/ui/WorkspaceLoading.jsx';
 import {applyTakeoffQuantities} from './takeoffPanel.mjs';
@@ -189,6 +190,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   return()=>{release();setActiveDeskKey(null);};
  },[counterDesk,counterRouteKey]);
  const sendDrawingPreview=useCounterPublisher(counterRouteKey,deskReady);
+ const liveDrawingCount=useDrawingCounterPreview(detachedBeta||betaKey===counterRouteKey?counterRouteKey:null);
  const counterBusKey=counterRouteKey;
  const openCounter=useCallback(request=>{
   if(recipeActor.current!==recipeActorId||active.current?.estimate_id!==selected?.estimate_id){request.reply('fallback','Open the same estimate first.');return;}
@@ -238,10 +240,11 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const ch=globalThis.BroadcastChannel?new BroadcastChannel(sharedWorkChannel(counterRouteKey)):null;
   sharedBus.current=ch;
   if(ch)ch.onmessage=event=>{if(event.data==='saved')refresh();if(event.data==='coverage saved')setCoverageRefresh(n=>n+1);};
-  window.addEventListener('focus',refresh);
+  const onFocus=()=>{refresh();setCoverageRefresh(n=>n+1);};
+  window.addEventListener('focus',onFocus);
   // Close the subscription gap between the directory query and mounting this view.
   refresh();
-  return()=>{alive=false;if(sharedBus.current===ch)sharedBus.current=null;ch?.close();window.removeEventListener('focus',refresh);};
+  return()=>{alive=false;if(sharedBus.current===ch)sharedBus.current=null;ch?.close();window.removeEventListener('focus',onFocus);};
  },[syncSharedWork,counterRouteKey,selected?.estimate_id,sharedClient,readSharedEstimate,acceptSharedEstimate,recipeActorId]);
  useEffect(()=>{
   const id=selected?.estimate_id;if(!id||personalMode)return;
@@ -641,10 +644,10 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const linkedJobName=associatedJob?.id===handoffs[selected.estimate_id]?.job_id?associatedJob?.name:null;
   const jobName=linkedJobName?.trim()||document.name?.trim()||'Untitled estimate';
   const workspaceNav=(current='estimate')=>betaAvailable&&<nav className="estimator-workspace-nav estimator-view-choices" aria-label="Estimator views">
-   {current==='estimate'?<span aria-current="page">{estimatorPanelLabels.estimate}</span>:<Link to={estimatePath} state={location.state}>{estimatorPanelLabels.estimate}</Link>}
-   {current==='assemblies'?<span aria-current="page">{estimatorPanelLabels.assemblies}</span>:globalThis.navigator?.locks?<Link to={assembliesPath} state={location.state}>{estimatorPanelLabels.assemblies}</Link>:<button type="button" onClick={()=>setBetaKey(counterRouteKey)}>{estimatorPanelLabels.assemblies}</button>}
-   {current==='drawings'?<span aria-current="page">{estimatorPanelLabels.drawings}</span>:<Link to={drawingsPath} state={location.state}>{estimatorPanelLabels.drawings}</Link>}
-   <Link className="estimator-legacy-link" to={legacyPath} state={location.state}>Legacy</Link>
+   {current==='estimate'?<span aria-current="page"><RibbonGlyph id="estimate"/>{estimatorPanelLabels.estimate}</span>:<Link to={estimatePath} state={location.state}><RibbonGlyph id="estimate"/>{estimatorPanelLabels.estimate}</Link>}
+   {current==='assemblies'?<span aria-current="page"><RibbonGlyph id="assemblies"/>{estimatorPanelLabels.assemblies}</span>:globalThis.navigator?.locks?<Link to={assembliesPath} state={location.state}><RibbonGlyph id="assemblies"/>{estimatorPanelLabels.assemblies}</Link>:<button type="button" onClick={()=>setBetaKey(counterRouteKey)}><RibbonGlyph id="assemblies"/>{estimatorPanelLabels.assemblies}</button>}
+   {current==='drawings'?<span aria-current="page"><RibbonGlyph id="drawings"/>{estimatorPanelLabels.drawings}</span>:<Link to={drawingsPath} state={location.state}><RibbonGlyph id="drawings"/>{estimatorPanelLabels.drawings}</Link>}
+   <Link className="estimator-legacy-link" to={legacyPath} state={location.state}><RibbonGlyph id="legacy"/>Legacy</Link>
   </nav>;
 
   const selectedBetaKey=counterRouteKey;
@@ -750,19 +753,19 @@ export default function WorkbenchRoute({libraryOnly=false}){
     actions={[...workspaceFavoriteCommands(workspaceActions,'Estimate'),packageAction,createItemAction]}
     tabs={[
      {id:'files',label:'Files',content:<>{estimateTools}<div className="est-app-launch">
-      <button type="button" onClick={packageAction.onClick}>{packageAction.label}</button>
-      {globalThis.navigator?.locks&&<><a className="secondary-button" href={appCounterHref} target="_blank" rel="noopener noreferrer" onClick={openEstimatorCompanion}>Open Drawings in new window</a>
-      <a className="secondary-button" href={appBetaHref} target="_blank" rel="noopener noreferrer" onClick={event=>{setBetaKey(null);openEstimatorCompanion(event);}}>Open Assemblies in new window</a></>}
+      <button type="button" onClick={packageAction.onClick}><RibbonGlyph id={packageAction.id}/>{packageAction.label}</button>
+      {globalThis.navigator?.locks&&<><a className="secondary-button" href={appCounterHref} target="_blank" rel="noopener noreferrer" onClick={openEstimatorCompanion}><RibbonGlyph id="open-drawings"/>Open Drawings in new window</a>
+      <a className="secondary-button" href={appBetaHref} target="_blank" rel="noopener noreferrer" onClick={event=>{setBetaKey(null);openEstimatorCompanion(event);}}><RibbonGlyph id="open-assemblies"/>Open Assemblies in new window</a></>}
       <EstimatorInstall/>
      </div></>},
-     {id:'tools',label:'Tools',content:<button type="button" disabled={createItemAction.disabled} onClick={createItemAction.onClick}>{createItemAction.label}</button>},
+     {id:'tools',label:'Tools',content:<button type="button" disabled={createItemAction.disabled} onClick={createItemAction.onClick}><RibbonGlyph id={createItemAction.id}/>{createItemAction.label}</button>},
      {id:'assemblies',label:'Assemblies',content:assemblyTools?<DrawingAssemblyActions key={assemblyItem?.id||'none'} item={assemblyItem} document={document}
       loadAssemblies={loadDrawingAssemblies} recipeClient={recipeSessionClient} recipeDivision={division}
       onUse={assembly=>useEstimateAssembly(assembly,selectedAssemblyItem?.draft?assemblyItem?.id:null)}
       onUseAsNew={selectedAssemblyItem?.draft?assembly=>useEstimateAssembly(assembly,null):undefined}
       useLabel={selectedAssemblyItem?.draft?'Add to selected work draft':'Use as a new work draft'}/>:<button type="button" onClick={openLibrary}>Open assembly library</button>}
     ]}/></div>;
-  const counterPreview=betaAvailable&&selectedBetaKey&&<CounterPreview key={'counter-preview:'+selectedBetaKey} storageKey={selectedBetaKey}/>;
+  const counterPreview=betaAvailable&&selectedBetaKey&&<CounterPreview key={'counter-preview:'+selectedBetaKey} data={liveDrawingCount}/>;
   const applyDrawingsToEstimate=async updates=>{
    requireBeta();
    if(!canSyncShared||!deskReady||saving.current||submitting.current)throw Error('Open an editable estimate before applying quantities.');
@@ -778,7 +781,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
     requireBeta();acceptSharedEstimate({...latest,...data});channel?.postMessage('saved');
    }finally{saving.current=false;}
   };
-  const editor=betaAvailable&&<Suspense fallback={<p>Loading Assemblies…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} loadAssemblies={assemblyTools?.loadAssemblies} recipeClient={assemblyTools?.recipeClient} recipeDivision={division} assemblyDocument={document} workspaceRef={betaActionsRef} workspaceTools={betaTools}
+  const editor=betaAvailable&&<Suspense fallback={<p>Loading Assemblies…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} drawingCounts={coverageSummary?.id===selected.estimate_id?coverageSummary:undefined} liveDrawingCount={liveDrawingCount} loadAssemblies={assemblyTools?.loadAssemblies} recipeClient={assemblyTools?.recipeClient} recipeDivision={division} assemblyDocument={document} workspaceRef={betaActionsRef} workspaceTools={betaTools}
    onUseAssemblyAsNew={assemblyTools?(assembly)=>useDrawingAssembly(assembly,null):undefined}
    renderWorkspaceTools={({assemblies,tools,onUseMaterial,itemLabel})=><EstimatorRibbon workspaceNavigation={workspaceNav('assemblies')} actorId={permissions.userId} catalogue={catalogue} onUseMaterial={onUseMaterial} itemLabel={itemLabel} actions={workspaceFavoriteCommands(workspaceActions,'Beta')}
     tabs={[{id:'files',label:'Files',content:betaTools},{id:'tools',label:'Tools',content:tools},...(assemblies?[{id:'assemblies',label:'Assemblies',content:assemblies}]:[]),{id:'view',label:'View',content:counterPreview}]}/>}

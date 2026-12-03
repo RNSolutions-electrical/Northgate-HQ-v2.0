@@ -1,3 +1,4 @@
+import RibbonGlyph from './RibbonGlyph.jsx';
 import React,{useState} from 'react';
 import DrawingCoverageRibbon,{useDrawingCoveragePreferences} from './DrawingCoverageRibbon.jsx';
 import EstimatorMaterialCatalogue from './EstimatorMaterialCatalogue.jsx';
@@ -20,7 +21,7 @@ export default function EstimatorRibbon({actorId,preferences:sharedPreferences,s
   {id:'full-catalogue',label:'Full Catalog',onClick:()=>setCatalogueView('full')}
  ]:[];
  const catalogPanel=catalogueActions.length?<div className="coverage-toolbar" role="group" aria-label="Material catalog options">
-  {catalogueActions.map(action=><button key={action.id} type="button" onClick={action.onClick}>{action.label}</button>)}
+  {catalogueActions.map(action=><button key={action.id} type="button" onClick={action.onClick}><RibbonGlyph id={action.id}/>{action.label}</button>)}
  </div>:null;
  const catalogTab= catalogPanel?{id:'catalog',label:'Catalog',content:catalogPanel}:null;
  // Same tab order in every surface, with unsupported tabs absent.
@@ -30,7 +31,7 @@ export default function EstimatorRibbon({actorId,preferences:sharedPreferences,s
   content:<>{workspaceNavigation}{viewTab?.content}</>}]:tabs;
  const available=[...routedTabs,...(catalogTab?[catalogTab]:[])].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
  const fallback=<div className="estimator-classic-tools">{available.filter(t=>t.fallback!==false).map(t=>
-  <details key={t.id} open={t.id==='files'&&drawingSettings}><summary>{t.label}</summary>{t.content}</details>
+  <details key={t.id} open={t.id==='files'&&drawingSettings}><summary><RibbonGlyph id={t.id}/>{t.label}</summary>{t.content}</details>
  )}</div>;
  return <>
   <DrawingCoverageRibbon drawingSettings={drawingSettings} preferences={preferences} setPreferences={setPreferences}

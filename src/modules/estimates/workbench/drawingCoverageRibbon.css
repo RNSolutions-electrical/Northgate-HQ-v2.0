@@ -27,3 +27,6 @@
 .estimator-classic-tools .coverage-toolbar{margin-block:.2rem}
 
 .estimator-workspace-navigation{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .5rem;margin-block:0 .3rem;min-width:0}
+
+.estimator-ribbon-glyph{display:inline-block;vertical-align:-.19em;width:1.08em;height:1.08em;margin-inline-end:.36em;flex:none;pointer-events:none}
+.coverage-ribbon button:disabled .estimator-ribbon-glyph{opacity:.65}

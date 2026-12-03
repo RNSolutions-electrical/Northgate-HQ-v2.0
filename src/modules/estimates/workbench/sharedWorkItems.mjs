@@ -5,7 +5,7 @@ export const sharedWorkChannel=key=>key+':saved-work-items';
 export const sharedWorkList=document=>workItemsForDrawing(document).filter(i=>i.name?.trim()).map(i=>({
  id:i.id,name:i.name,draft:!!i.drawingDraft,
  materials:(i.lines||[]).filter(line=>line?.id&&line.blankResourceKind!=='labor').map(line=>({
-  id:line.id,name:line.name||'Unnamed resource',qty:line.qty??'',unit:line.unit||'EA',price:line.price??null,hours:line.hours??null,
+  id:line.id,catalogueId:line.catalogueId||'',name:line.name||'Unnamed resource',qty:line.qty??'',unit:line.unit||'EA',price:line.price??null,hours:line.hours??null,
   priceNotApplicable:line.priceNotApplicable===true,hoursNotApplicable:line.hoursNotApplicable===true
  }))
 }));
@@ -43,8 +43,15 @@ export function mergeSharedDrafts(baseline,local,remote,openItemId){
  return {...local,blankWorkDrafts:[...localDrafts.filter(d=>!changeIds.has(d.item.id)),...changed]};
 }
 
-const amount=value=>value==null||value===''||typeof value==='boolean'||!Number.isFinite(Number(value))||Number(value)<0?null:Number(value);
+const amount=value=>value==null||String(value).trim()===''||typeof value==='boolean'||!Number.isFinite(Number(value))||Number(value)<0?null:Number(value);
 const trimmed=(value,limit)=>typeof value==='string'?value.trim().slice(0,limit):'';
+export function builderCatalogueProvenance(line){
+ const snapshot=Object.fromEntries(['priceSource','priceSourceUpdatedAt','laborSourceUpdatedAt','laborValueSource']
+  .map(key=>[key,trimmed(line[key],100)]).filter(([,value])=>!!value));
+ if(line.priceOverride===true)snapshot.priceOverride=true;
+ if(line.laborOverride===true)snapshot.laborOverride=true;
+ return snapshot;
+}
 export function betaMaterialDraftLines({lines,feet,count,coveredScopes=[]}){
  if(!Array.isArray(lines)||lines.length>500)throw Error('Use at most 500 Beta materials per work item.');
  const coverage=new Set(coveredScopes.map(token=>trimmed(token,300).toLowerCase()).filter(Boolean));
@@ -57,7 +64,7 @@ export function betaMaterialDraftLines({lines,feet,count,coveredScopes=[]}){
   const covered=coverage.has(trimmed(line.scope,300).toLowerCase());
   const notes=[trimmed(line.notes,10000),line.materialCode?'Source code: '+trimmed(line.materialCode,200):'',covered?'Beta marks this material as covered by a separate quote. Confirm coverage in Estimate before pricing.':''].filter(Boolean).join('\n').slice(0,10000);
   return {id:line.id,catalogueId:uuid.test(line.catalogueId||'')?line.catalogueId:'',name:trimmed(line.name,160)||'Unnamed resource',qty,unit:trimmed(line.unit,30)||'EA',
-   price:covered?null:amount(line.price),hours:amount(line.hours),blankResourceKind:'material',stage:'Rough-in',fixed:true,notes};
+   price:covered?null:amount(line.price),hours:amount(line.hours),blankResourceKind:'material',stage:'Rough-in',fixed:true,notes,...builderCatalogueProvenance(line)};
  });
 }
 export function saveSharedWorkMaterials(document,{id,betaRun}){

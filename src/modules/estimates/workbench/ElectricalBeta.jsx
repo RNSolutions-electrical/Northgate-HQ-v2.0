@@ -1,11 +1,15 @@
 import React,{useEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
 import ElectricalBetaDrawing from './ElectricalBetaDrawing.jsx';
+import BuilderCatalogueStarter from './BuilderCatalogueStarter.jsx';
+import {builderCatalogueLine} from './builderCatalogue.mjs';
 import DrawingAssemblyActions from './DrawingAssemblyActions.jsx';
 import {betaAssemblyResources,betaWorkForAssembly} from './drawingAssemblies.mjs';
 import {basicEmtSuggestion,canMoveGroup,csvRequests,groupLabel,newRun,newWorkspace,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
 import {betaFile} from './electricalBetaFiles.mjs';
 import {betaChanged,claimBetaWriter,readBeta} from './electricalBetaSync.mjs';
 import {betaMaterialDraftLines} from './sharedWorkItems.mjs';
+import {assemblyCountPending,liveAssemblyCount,savedAssemblyCount,withCarriedDrawingCount} from './assemblyDrawingCount.mjs';
+import RibbonGlyph from './RibbonGlyph.jsx';
 import './electricalBeta.css';
 const id=()=>crypto.randomUUID();
 const money=n=>n==null?'Unresolved':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
@@ -14,7 +18,7 @@ const input=(label,value,change,opts={})=><label>{label}<input {...opts} value={
 const select=(label,value,change,options)=><label>{label}<select value={value??''} onChange={e=>change(e.target.value)}>{options.map(o=><option key={o[0]} value={o[0]}>{o[1]}</option>)}</select></label>;
 const routeOptions=[['home','Home Run'],['conduit','Conduit Run'],['cable','Cable Run']];
 const kindOptions=[...routeOptions,['device','Device Assembly'],['light','Lighting & Fixture'],['equipment','Equipment Connection'],['custom','Custom Assembly']];
-export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,sharedItems=[],publishSharedWork,detached=false,workspaceRef,workspaceTools,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,loadAssemblies,recipeClient,recipeDivision,assemblyDocument,onUseAssemblyAsNew,renderWorkspaceTools}){
+export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,drawingCounts,liveDrawingCount,sharedItems=[],publishSharedWork,detached=false,workspaceRef,workspaceTools,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,loadAssemblies,recipeClient,recipeDivision,assemblyDocument,onUseAssemblyAsNew,renderWorkspaceTools}){
  const [data,showData]=useState(()=>fromStorage(storageKey)),[active,setActive]=useState(''),[tab,setTab]=useState('Work Items'),[now,setNow]=useState(Date.now),[query,setQuery]=useState(''),[std,setStd]=useState(true),[drawing,setDrawing]=useState(false),[err,setErr]=useState(''),[newName,setNewName]=useState(''),[groupName,setGroupName]=useState(''),[chosen,setChosen]=useState([]),[undo,setUndo]=useState(null);
  const run=data.runs.find(r=>r.id===active),qResult=quoteReview(data.quotes);
  const [drawingSources,setDrawingSources]=useState([]),[drawingNote,setDrawingNote]=useState(''),[savingCopy,setSavingCopy]=useState(false),[copy,setCopy]=useState(null),[copyError,setCopyError]=useState('');
@@ -187,23 +191,38 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  },[active,sharedItems,data.runs,onSelectSharedItem]);
  function openSharedItem(item){
   if(!latest.current.runs.some(r=>r.id===item.id)){
-   const r={...newRun(item.id,'custom'),name:item.name,sharedName:item.name};
+   const kind=savedAssemblyCount(drawingCounts,item.id)!==null||liveAssemblyCount(liveDrawingCount,item.id)!==null?'device':'custom';
+   const r={...newRun(item.id,kind),name:item.name,sharedName:item.name};
    patch('runs',rows=>[...rows,r]);
   }
+  pickBetaItem(item.id);
+ }
+ function startCountedAssembly(item,count){
+  patch('runs',rows=>rows.some(r=>r.id===item.id)
+   ?rows.map(r=>r.id===item.id?withCarriedDrawingCount(r,count):r)
+   :[...rows,withCarriedDrawingCount({...newRun(item.id,'device'),name:item.name,sharedName:item.name},count)]);
   pickBetaItem(item.id);
  }
 
  const patchLine=(lineId,f)=>patchRun(r=>({...r,lines:r.lines.map(l=>l.id===lineId?{...l,...f}:l)}));
  const add=(kind,box)=>{const r=newRun(id(),kind);const title=kindOptions.find(x=>x[0]===kind)?.[1]||'Work item';let n=1;while(data.runs.some(x=>x.name===title+' '+n))n++;r.name=title+' '+n;r.startBoxId=box?.id||'';patch('runs',x=>[...x,r]);pickBetaItem(r.id);setTab('Work Items');};
- const materialLine=(m,f={})=>({id:id(),catalogueId:m.betaLocal?null:m.id,materialCode:m.material_code,name:m.name,notes:'',qty:'1',basis:['FT','LF','LINEAR FOOT'].includes(String(m.unit).toUpperCase())?'LF':'Fixed',unit:m.unit||'EA',price:m.price??'',hours:m.hours??'',source:m.priceSource||'Unverified',scope:'',...f});
- const attachMaterial=m=>patchRun(r=>({...r,lines:[...r.lines,materialLine(m)]}));
+ const materialLine=(m,f={},kind=run?.kind)=>builderCatalogueLine(m,kind,id(),f);
+ const attachMaterial=m=>patchRun(r=>({...r,lines:[...r.lines,materialLine(m,{},r.kind==='custom'&&counting?'device':r.kind)]}));
+ const addStarterParts=materials=>patchRun(r=>{
+  const used=new Set([...estimateMaterials,...r.lines].map(line=>line.catalogueId).filter(Boolean));
+  return {...r,lines:[...r.lines,...materials.filter(m=>!used.has(m.id)).map(m=>materialLine(m,{},r.kind))]};
+ });
  const elapsed=Math.max(0,Math.floor((data.timer.ms+(data.timer.started==null?0:now-data.timer.started))/1000));
  const time=[Math.floor(elapsed/3600),Math.floor(elapsed/60)%60,elapsed%60].map(x=>String(x).padStart(2,'0')).join(':');
  const withEndpoints=r=>({...r,start:data.boxes.find(b=>b.id===r.startBoxId)?.name||r.start,end:data.boxes.find(b=>b.id===r.endBoxId)?.name||r.end});
  const totals=data.runs.map(withEndpoints).map(r=>({run:r,review:runReview(r)}));
  const localKey=r=>kindOptions.find(x=>x[0]===r.kind)?.[1]||'Work item';
  const route=run&&routeOptions.some(([k])=>k===run.kind);
- const counting=run&&['device','light'].includes(run.kind);
+ const savedDrawingCount=savedAssemblyCount(drawingCounts,active);
+ const unsavedDrawingCount=liveAssemblyCount(liveDrawingCount,active);
+ const savedCountPending=assemblyCountPending(liveDrawingCount,active,savedDrawingCount);
+ const applyCountBlocked=unsavedDrawingCount!==null||savedCountPending;
+ const counting=run&&(['device','light'].includes(run.kind)||(run.kind==='custom'&&(savedDrawingCount!==null||unsavedDrawingCount!==null||savedCountPending||!!run.countSource)));
  const groupOptions=[['','No group'],...data.groups.map(g=>[g.id,groupLabel(g.id,data.groups)])];
  const arrange=fn=>{setUndo({groups:data.groups,runs:data.runs.map(r=>({id:r.id,groupId:r.groupId||''}))});setData(fn);};
  const addGroup=()=>{if(!groupName.trim())return;const g={id:id(),name:groupName.trim(),parentId:'',collapsed:false};arrange(d=>({...d,groups:[...d.groups,g],runs:d.runs.map(r=>chosen.includes(r.id)?{...r,groupId:g.id}:r)}));setGroupName('');setChosen([]);};
@@ -307,7 +326,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   useLabel={run||shared?'Add resources to work draft':'Use as a new assembly draft'} onUseAsNew={onUseAssemblyAsNew?useAsNewAssembly:undefined} onDialogChange={setAssemblyOpen}/>;
  function suggestEmt(){
   const result=basicEmtSuggestion(catalogue,run.emtSize,run.emtStyle);
-  const selected=result.entries.filter(entry=>!run.lines.some(line=>line.catalogueId===entry.material.id));
+  const selected=result.entries.filter(entry=>![...estimateMaterials,...run.lines].some(line=>line.catalogueId===entry.material.id));
   if(selected.length)patchRun(r=>({...r,lines:[...r.lines,...selected.map(x=>materialLine(x.material,{qty:x.qty,basis:x.basis,notes:x.note||''}))]}));
   setRecipeIssue(result.issues.join(' ')||(selected.length?'Starter lines added. Confirm counts and add conductors, supports and accessories.':'Those starter lines are already on this draft.'));
  }
@@ -372,7 +391,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  return <div className="eb-shell" aria-label="Assemblies workspace" data-estimator-surface="assemblies" onBlurCapture={()=>setTimeout(()=>followLatest.current?.(),0)}>
    {renderWorkspaceTools?renderWorkspaceTools({
     assemblies:assemblyActions,
-    tools:<div className="eb-row" role="group" aria-label="Electrical builders">{kindOptions.map(([kind,label])=><button key={kind} type="button" onClick={()=>{add(kind);setTab('Work Items');}}>Build {label}</button>)}</div>,
+    tools:<div className="eb-row" role="group" aria-label="Electrical builders">{kindOptions.map(([kind,label])=><button key={kind} type="button" onClick={()=>{add(kind);setTab('Work Items');}}>Build {label}</button>)}{onCountDrawing&&<button type="button" onClick={countDrawing} disabled={counterBusy}><RibbonGlyph id="count"/>Count</button>}</div>,
     onUseMaterial:run&&(!shared||shared.draft)?material=>{
      if(!writer.current||activeSelection.current!==run.id)throw Error('Select the work draft again before adding materials.');
      attachMaterial(material);setTab('Work Items');
@@ -386,7 +405,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     <button type="button" disabled={!timerNote.trim()||newMinutes===''||!Number.isFinite(Number(newMinutes))||Number(newMinutes)<0||data.timer.started!=null} onClick={()=>{patch('timer',t=>({...t,ms:Number(newMinutes)*60000,corrections:[...(t.corrections||[]),{before:t.ms,after:Number(newMinutes)*60000,note:timerNote.trim(),at:new Date().toISOString()}]}));setTimerCorrection(false);}}>Save time correction</button>
    </div>}
    {err&&<p role="alert">{err}</p>}
-   <nav className="eb-nav" aria-label="Assemblies tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{onCountDrawing&&<button type="button" onClick={countDrawing} disabled={counterBusy}>Count</button>}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
+   <nav className="eb-nav" aria-label="Assemblies tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
    {counterStatus&&<p role="status">{counterStatus}</p>}
    {sharedStatus&&<p role="status">{sharedStatus}</p>}
    {materialStatus&&<p role={materialStatus.ok?'status':'alert'}>{materialStatus.text}</p>}
@@ -413,6 +432,12 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     {!run&&shared&&<><p>Selected in Estimate or Drawings.</p>
      {estimateMaterials.length>0&&<ul>{estimateMaterials.map(l=><li key={l.id}>{l.name} · {l.qty===''?'Quantity unresolved':l.qty+' '+l.unit}</li>)}</ul>}
      <button type="button" onClick={()=>openSharedItem(shared)}>Start assembly details</button>
+     {(savedDrawingCount!==null||unsavedDrawingCount!==null||savedCountPending)&&<div className="eb-box" role="group" aria-label="Drawing count for this work item">
+      {unsavedDrawingCount!==null&&<p>Unsaved drawing count: <strong>{unsavedDrawingCount} EA</strong>. Save drawing marks before applying.</p>}
+      {savedCountPending&&unsavedDrawingCount===null&&<p>The latest count from the open drawing package isn’t available as a saved count yet.</p>}
+      {savedDrawingCount!==null&&<><p>Saved drawing count: <strong>{savedDrawingCount.quantity} EA</strong>{savedDrawingCount.date&&' · package '+savedDrawingCount.date}</p>
+       <button type="button" disabled={applyCountBlocked} onClick={()=>startCountedAssembly(shared,savedDrawingCount)}>Apply to carried count</button></>}
+     </div>}
     </>}
     {!renderWorkspaceTools&&assemblyActions}
     {assemblyStatus&&<p role="status">{assemblyStatus}</p>}
@@ -433,7 +458,6 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
      {select('End at box',run.endBoxId,endBoxId=>runFields({endBoxId}),[['','Manual end'],...data.boxes.map(b=>[b.id,b.name])])}
      {input('Carried length (ft)',run.feet,feet=>runFields({feet,lengthSource:'Manual',measurement:null}),{type:'number',min:0,step:'any'})}
      {input('Conduit or cable size',run.size,size=>runFields({size}))}</>}
-     {counting&&input('Carried device or fixture count',run.count,count=>runFields({count,countSheets:[]}),{type:'number',min:0,step:1})}
      {input('Scope and notes',run.notes,notes=>runFields({notes}))}
     </div>
     {route&&<p>Length basis: {run.lengthSource}{run.measurement?' · '+run.measurement.file+' · page '+run.measurement.page:''}</p>}
@@ -444,21 +468,37 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     </div><p>Use these suggestions for an EMT run with two connector terminations. Review all fittings, fittings already in other assemblies, and conductor counts.</p>{recipeIssue&&<p role="status">{recipeIssue}</p>}</details>}
     <div className="eb-row">{route&&<button type="button" onClick={showDrawing}>{drawing?'Hide drawing':'Measure on drawing'}</button>}
      <button type="button" onClick={()=>{setLastRemoved(run);patch('runs',rs=>rs.filter(r=>r.id!==active));setChosen(xs=>xs.filter(x=>x!==active));pickBetaItem('');}}>Remove assembly work item</button></div>
-    {counting&&<p>Use Drawings to count. Marks and quantities stay there until you choose how to carry them.</p>}
-    {counting&&run.countSheets?.length>0&&<p>Drawing counts: {run.countSheets.map(s=>s.file+' page '+s.page+': '+s.points.length).join(' · ')}</p>}
+    {counting&&<div className="eb-box" role="group" aria-label="Device or fixture counts">
+     <div className="eb-row">
+      {input('Carried device or fixture count',run.count,count=>runFields({count,countSheets:[],countSource:null}),{type:'number',min:0,step:1})}
+      {onCountDrawing&&<button type="button" onClick={countDrawing} disabled={counterBusy}>Count</button>}
+      {savedDrawingCount!==null&&<button type="button" disabled={applyCountBlocked||(run.countSource?.packageId===savedDrawingCount.packageId&&Number(run.count)===savedDrawingCount.quantity)}
+       onClick={()=>patchRun(currentRun=>withCarriedDrawingCount(currentRun,savedDrawingCount))}>
+       {run.count!==''&&run.count!=null&&Number(run.count)!==savedDrawingCount.quantity?'Replace carried count':'Apply to carried count'}
+      </button>}
+     </div>
+     {unsavedDrawingCount!==null&&<p>Unsaved drawing count: <strong>{unsavedDrawingCount} EA</strong>. Save drawing marks before applying.</p>}
+     {savedCountPending&&unsavedDrawingCount===null&&<p>The latest count from the open drawing package isn’t available as a saved count yet.</p>}
+     <p>{savedDrawingCount!==null?<>Saved drawing count: <strong>{savedDrawingCount.quantity} EA</strong>{savedDrawingCount.date&&' · package '+savedDrawingCount.date}</>:<>No saved drawing count for this work item. Count in Drawings, then save the drawing marks.</>}</p>
+     {run.countSource&&<small>Carried from {run.countSource.date?'drawing package '+run.countSource.date:'a saved drawing package'}. Later drawing edits won’t replace it automatically.</small>}
+     {run.countSheets?.length>0&&<small>Previous drawing counts: {run.countSheets.map(s=>s.file+' page '+s.page+': '+s.points.length).join(' · ')}</small>}
+     <small>Applying a count sets this assembly’s quantity basis. It doesn’t change the drawing marks or included estimate totals.</small>
+    </div>}
     {drawing&&<>{drawingNote&&<p role="status">{drawingNote}</p>}<ElectricalBetaDrawing key={run.id} workspaceRef={betaDrawingRef} onCarry={runFields} drawingSources={drawingSources} loadDrawing={loadDrawing}/></>}
+    {counting&&run.kind==='custom'&&<div className="eb-row">{select('Catalog builder type','',kind=>{if(kind)runFields({kind});},[['','Choose a type to build from the catalog'],['device','Device Assembly'],['light','Lighting & Fixture']])}</div>}
+    {['device','light'].includes(run.kind)&&<BuilderCatalogueStarter key={run.id+':'+run.kind} kind={run.kind} catalogue={catalogue} lines={[...estimateMaterials,...run.lines]} onAdd={addStarterParts}/>}
     <h3>Add material</h3>
     <div className="eb-row">{input('Search staging catalog',query,setQuery)}<button type="button" aria-pressed={std} onClick={()=>setStd(true)}>Standard</button><button type="button" aria-pressed={!std} onClick={()=>setStd(false)}>Full</button></div>
     <p>{std?'Standard starter set: existing records matched to the catalog rules. Unmatched items remain available in Full.':'Full staging catalog. Limit 60 results per search.'}</p>
-    {materials.length?<ul className="eb-catalog">{materials.map(m=><li key={m.id}><button type="button" onClick={()=>attachMaterial(m)}>+ {m.name}</button> <small>{m.material_code||'Project-only material'} · {m.unit} · {money(m.price)}</small></li>)}</ul>:<p>No matching records.</p>}
+    {materials.length?<ul className="eb-catalog">{materials.map(m=><li key={m.id}><button type="button" onClick={()=>attachMaterial(m)}>+ {m.name}</button> <small>{m.material_code||'Project-only material'} · {m.unit} · {money(m.price)} · {m.hours==null||m.hours===''?'Labor unresolved':m.hours+' hr/unit'}</small></li>)}</ul>:<p>No matching records.</p>}
     <div className="eb-row">{input('New project-only material',newName,setNewName)}<button type="button" disabled={!newName.trim()} onClick={()=>{const m={id:id(),betaLocal:true,name:newName.trim(),unit:'EA'};patch('materials',x=>[...x,m]);attachMaterial(m);setNewName('');}}>Create and add</button></div>
     <div className="eb-table"><table><thead><tr>{['Material','Qty factor','Basis','Unit','Unit cost','Hours/unit','Quote scope tag','Extended','Action'].map(v=><th key={v}>{v}</th>)}</tr></thead><tbody>
-      {current.rows.map(l=><tr key={l.id}><td>{input('Material name',l.name,name=>patchLine(l.id,{name}))}<small>{l.materialCode||'Project-only'} · {l.source}</small></td>
+      {current.rows.map(l=><tr key={l.id}><td>{input('Material name',l.name,name=>patchLine(l.id,{name}))}<small>{l.materialCode||'Project-only'} · {l.source}{l.laborValueSource?' · Labor: '+l.laborValueSource:''}</small></td>
        <td>{input('Quantity factor',l.qty,qty=>patchLine(l.id,{qty}),{type:'number',min:0,step:'any'})}</td>
        <td>{select('Quantity basis',l.basis,basis=>patchLine(l.id,{basis}),[['Fixed','Fixed qty'],['LF','Per run ft'],...(counting?[['Count','Per carried device']]:[])])}</td>
-       <td>{input('Vendor / labor unit',l.unit,unit=>patchLine(l.id,{unit}))}</td>
-       <td>{input('Unit price',l.price,price=>patchLine(l.id,{price,source:'Project override'}),{type:'number',min:0,step:'any'})}</td>
-       <td>{input('Hours per unit',l.hours,hours=>patchLine(l.id,{hours}),{type:'number',min:0,step:'any'})}</td>
+       <td>{input('Vendor / labor unit',l.unit,unit=>patchLine(l.id,{unit,...(l.catalogueId&&unit!==l.unit?{catalogueId:null,materialCode:undefined,price:'',hours:'',source:'Unit changed; re-enter pricing and labor',priceSource:undefined,priceSourceUpdatedAt:undefined,laborSourceUpdatedAt:undefined,laborValueSource:undefined}:{})}))}</td>
+       <td>{input('Unit price',l.price,price=>patchLine(l.id,{price,source:'Project override',priceSource:'estimate_override',priceSourceUpdatedAt:undefined,priceOverride:true}),{type:'number',min:0,step:'any'})}</td>
+       <td>{input('Hours per unit',l.hours,hours=>patchLine(l.id,{hours,laborOverride:true,laborSourceUpdatedAt:undefined,laborValueSource:undefined}),{type:'number',min:0,step:'any'})}</td>
        <td>{input('Scope tag',l.scope,scope=>patchLine(l.id,{scope}))}</td><td>{scopeCovered(l)?'Covered by quote':money(l.material)}</td>
        <td><button type="button" onClick={()=>patchRun(r=>({...r,lines:r.lines.filter(x=>x.id!==l.id)}))}>Remove</button></td></tr>)}
       {estimateMaterials.map(l=><tr key={l.id}><td><strong>{l.name}</strong><small>From Estimate</small></td>

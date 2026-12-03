@@ -1,3 +1,4 @@
+import RibbonGlyph from './RibbonGlyph.jsx';
 import React,{useCallback,useEffect,useId,useRef,useState} from 'react';
 import {DRAWING_COVERAGE_PREFS_EVENT,drawingCoveragePreferencesKey,normalizeDrawingCoveragePreferences,readDrawingCoveragePreferences,writeDrawingCoveragePreferences} from './drawingCoveragePreferences.mjs';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES} from './drawingCoverage.mjs';
@@ -63,13 +64,13 @@ export default function DrawingCoverageRibbon({preferences,setPreferences,tabs=[
     {preferences.showRibbon&&tabs.length>0&&<div role="tablist" aria-label="Estimator commands" className="coverage-ribbon-tabs">{tabs.map((tab,index)=><button
      key={tab.id} ref={button=>{refs.current[tab.id]=button;}} type="button" role="tab" id={uid+'-'+tab.id}
      aria-controls={panelId(tab.id)} aria-selected={selected?.id===tab.id} tabIndex={selected?.id===tab.id?0:-1}
-     onKeyDown={event=>onTabKey(event,index)} onClick={()=>selectTab(tab)}>{tab.label}</button>)}</div>}
+     onKeyDown={event=>onTabKey(event,index)} onClick={()=>selectTab(tab)}><RibbonGlyph id={tab.id}/>{tab.label}</button>)}</div>}
     {preferred.length>0&&<div className="coverage-ribbon-favorites" role="group" aria-label="Favorite estimator controls">{preferred.map(action=><button
-     key={action.id} type="button" disabled={action.disabled} aria-pressed={action.pressed} title={action.title} onClick={action.onClick}>{action.label}</button>)}</div>}
+     key={action.id} type="button" disabled={action.disabled} aria-pressed={action.pressed} title={action.title} onClick={action.onClick}><RibbonGlyph id={action.id}/>{action.label}</button>)}</div>}
     <div className="coverage-ribbon-options">
-     {preferences.showRibbon&&tabs.length>0&&<button type="button" aria-controls={panelId(selected.id)} aria-expanded={!collapsed} onClick={()=>setOption('ribbonCollapsed',!collapsed)}>{collapsed?'Expand ribbon':'Collapse ribbon'}</button>}
+     {preferences.showRibbon&&tabs.length>0&&<button type="button" aria-controls={panelId(selected.id)} aria-expanded={!collapsed} onClick={()=>setOption('ribbonCollapsed',!collapsed)}><RibbonGlyph id={collapsed?'expand':'collapse'}/>{collapsed?'Expand ribbon':'Collapse ribbon'}</button>}
      <div className="coverage-ribbon-settings" ref={settings}>
-      <button type="button" ref={gear} aria-expanded={settingsOpen} aria-controls={uid+'-settings'} onClick={()=>setSettingsOpen(value=>!value)}>Settings</button>
+      <button type="button" ref={gear} aria-expanded={settingsOpen} aria-controls={uid+'-settings'} onClick={()=>setSettingsOpen(value=>!value)}><RibbonGlyph id="settings"/>Settings</button>
       {settingsOpen&&<div className="coverage-ribbon-popover" id={uid+'-settings'} role="group" aria-label="Estimator toolbar settings">
        <fieldset><legend>Layout</legend>
         <label><input type="checkbox" checked={preferences.showRibbon} onChange={event=>setOption('showRibbon',event.target.checked)}/> Use tabbed ribbon</label>

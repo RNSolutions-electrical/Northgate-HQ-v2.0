@@ -1,3 +1,4 @@
+import RibbonGlyph from '../workbench/RibbonGlyph.jsx';
 import {useEffect,useRef,useState} from 'react';
 import {connectWorkspaceActions} from './workspaceActions.mjs';
 const viewLabel=role=>({Estimate:'Estimate',Beta:'Assemblies',Counter:'Drawings'})[role]||role;
@@ -44,10 +45,10 @@ export function useWorkspaceActions(key,getViews){
 export default function WorkspaceActions({role,actions}){
  const {state,run}=actions;
  return <div className="est-window-actions" style={{display:'flex',gap:6,flexWrap:'wrap',alignItems:'center',paddingBlock:4}} role="group" aria-label={viewLabel(role)+' save and refresh'}>
-  <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'save',false)}>Save</button>
-  <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'save',true)}>Save All</button>
-  <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'refresh',false)}>Refresh</button>
-  <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'refresh',true)}>Refresh All</button>
+  <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'save',false)}><RibbonGlyph id="save"/>Save</button>
+  <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'save',true)}><RibbonGlyph id="save-all"/>Save All</button>
+  <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'refresh',false)}><RibbonGlyph id="refresh"/>Refresh</button>
+  <button type="button" className="secondary-button" disabled={state.busy} onClick={()=>run(role,'refresh',true)}><RibbonGlyph id="refresh-all"/>Refresh All</button>
   {state.message&&<small role={state.ok===false?'alert':'status'}>{state.message}</small>}
  </div>;
 }
