@@ -1,3 +1,5 @@
+import {useLocation} from 'react-router-dom';
+import {useDaybookNotices} from './DaybookNotices.jsx';
 import {useCallback,useEffect,useState} from 'react';
 import {useAuth} from '@clerk/clerk-react';
 import {withSupabaseTokenRetry} from '../../services/supabaseClient.js';
@@ -9,7 +11,8 @@ export default function DaybookDoorPanel({onPrepare}){
 
 function DoorPanel({onPrepare}){
  const {getToken}=useAuth();
- const [visible,setVisible]=useState(false),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const {search}=useLocation(),notices=useDaybookNotices();
+ const [visible,setVisible]=useState(()=>new URLSearchParams(search).get('doorRequests')==='1'),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const rpc=useCallback((name,args)=>withSupabaseTokenRetry(getToken,async client=>{
   const r=await client.rpc(name,args);if(r.error)throw r.error;return r.data;
  }),[getToken]);
@@ -26,6 +29,9 @@ function DoorPanel({onPrepare}){
   <button type="button" aria-expanded={visible} onClick={()=>setVisible(x=>!x)}>Door Requests</button>
   {visible&&<div>
     <h2>Door Requests</h2>
+    {notices&&<div><label><input type="checkbox" checked={notices.enabled} onChange={e=>notices.setOptIn(e.target.checked)}/> Show popups for new requests in signed-in HQ apps</label>
+     <p>Popups appear in the HQ window you’re using, without showing the request text. This preference is for this browser profile only.</p>
+     {notices.settingsError&&<p role="alert">{notices.settingsError}</p>}</div>}
     <p>Anybody with the active QR can add plain text to New Requests without signing in. No one can read other requests from that link. Turning it off invalidates the current code.</p>
     {error&&<p role="alert">{error}</p>}
     {!result&&!error&&<p>Loading door settings…</p>}

@@ -1,0 +1,3 @@
+.daybook-request-notice{position:fixed;inset-block-start:1rem;inset-inline-end:1rem;z-index:1400;width:min(22rem,calc(100% - 2rem));box-sizing:border-box;padding:.8rem .95rem;border:1px solid #bfa17a;border-inline-start:4px solid #754100;border-radius:.55rem;background:#fffaf0;color:#392615;box-shadow:0 6px 26px #27314240}
+.daybook-request-notice p{margin:0 0 .5rem;font-weight:650}
+.daybook-request-notice>div{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem}

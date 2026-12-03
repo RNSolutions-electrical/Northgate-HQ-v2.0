@@ -1,3 +1,4 @@
+import DaybookNotices from './modules/daybook/DaybookNotices.jsx';
 import {catalogueAppAvailable,catalogueAppName,catalogueAppRoute} from './modules/catalogue-app/catalogueApp.mjs';
 import { WorkspaceLoading } from './components/ui/WorkspaceLoading.jsx';
 import { ClerkLoading, SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react';
@@ -22,6 +23,7 @@ export default function App() {
     <>
       <ClerkLoading><WorkspaceLoading label="Checking sign-in…" centered /></ClerkLoading>
       <SignedIn>
+        <DaybookNotices>
         <Routes>
           {catalogueAppAvailable(import.meta.env.VITE_APP_ENV||'production')&&<Route path={catalogueAppRoute} element={<Suspense fallback={<WorkspaceLoading label={'Opening '+catalogueAppName+'…'} />}><CatalogueWorkspace /></Suspense>} />}
           <Route element={<AppLayout />}>
@@ -45,6 +47,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/dashboard" replace />} />
           </Route>
         </Routes>
+        </DaybookNotices>
       </SignedIn>
 
       <SignedOut>
