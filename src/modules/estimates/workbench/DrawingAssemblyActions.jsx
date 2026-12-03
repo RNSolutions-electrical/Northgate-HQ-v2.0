@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {DefaultRecipeReview,RecipePreview} from './DefaultRecipeLibrary.jsx';
 import {listDefaultRecipes,readDefaultRecipe} from './defaultRecipeService.mjs';
 import {prepareRecipe,reuseRecipe} from './defaultAssemblyRecipe.mjs';
+import AssemblyPickerGroups from './AssemblyPickerGroups.jsx';
 import {regularAssemblyForDrawing} from './drawingAssemblies.mjs';
 import './drawingAssemblyActions.css';
 
@@ -49,18 +50,16 @@ function ExistingAssembly({item,loadAssemblies,recipeClient,division,onUse,onUse
   catch(e){if(current.current)setError(e?.message||'Could not add this assembly.');}
   finally{flight.current=false;if(current.current)setSaving(false);}
  }
- const filtered=rows=>rows.filter(row=>String(row.name||'').toLowerCase().includes(query.trim().toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name));
- const regular=filtered(lists.regular),copies=filtered(lists.copies);
+ const rows=[
+  ...lists.regular.map(row=>({...row,pickerKey:'regular:'+row.id,pickerSource:'Library assembly'})),
+  ...lists.copies.map(row=>({...row,pickerKey:'copy:'+row.id,pickerSource:'Saved estimate copy',copy:true})),
+ ];
  return <AssemblyDialog label="Use existing assembly" onClose={onClose} busy={saving}>
   {item?<p>Review before adding resources to <strong>{item.name||'this work item'}</strong>. Adding to a selected draft keeps its existing resources, rates, quantities and drawing counts. No action here includes pricing in Estimate totals.</p>:<p>Review the assembly before making a new work draft. Nothing is included in Estimate totals.</p>}
   {lists.errors.map(message=><p role="alert" key={message}>{message}</p>)}{error&&<p role="alert">{error}</p>}
   {!loaded?<p role="status">Loading assembly library…</p>:<>
-   <label>Find an assembly <input value={query} disabled={saving} onChange={event=>setQuery(event.target.value)}/></label>
-   <div className="assembly-work-sources">
-    {[['Regular Assembly Library',regular,false],['Saved Default copies',copies,true]].map(([title,rows,copy])=><section key={title}><h3>{title}</h3>
-      {rows.length?<ul>{rows.map(row=><li key={row.id}><button type="button" disabled={saving} aria-pressed={picked?.row===row} onClick={()=>choose(row,copy)}>{row.name}</button></li>)}</ul>:<p>No matching assemblies.</p>}
-    </section>)}
-   </div>
+   <label>Find an assembly <input type="search" placeholder="Search across all categories" value={query} disabled={saving} onChange={event=>setQuery(event.target.value)}/></label>
+   <AssemblyPickerGroups rows={rows} query={query} disabled={saving} selected={picked?.row.pickerKey} onChoose={row=>choose(row,row.copy)}/>
   </>}
   {picked&&<section aria-label="Assembly preview">
    <h3>{picked.assembly.name}</h3>

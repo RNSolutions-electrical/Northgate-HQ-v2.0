@@ -13,3 +13,8 @@
 .assembly-work-sources ul{max-height:28vh;overflow:auto;margin:0;padding:0;list-style:none}
 .assembly-work-sources li{margin:.25rem 0}
 .assembly-work-sources button[aria-pressed=true]{color:#fff;background:#234675}
+.assembly-work-sources{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr));gap:.65rem;margin:.7rem 0;max-height:32vh;overflow:auto}
+.assembly-work-sources>section{min-width:0;border:1px solid #bcc9d9;border-radius:.3rem;padding:.45rem .6rem}
+.assembly-work-sources h3{margin:0 0 .3rem;font-size:.93rem}
+.assembly-work-sources ul{max-height:none;overflow:visible}
+.assembly-work-sources small{color:inherit;opacity:.75}

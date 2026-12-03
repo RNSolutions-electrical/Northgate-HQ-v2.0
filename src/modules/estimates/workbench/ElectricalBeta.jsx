@@ -3,6 +3,7 @@ import ElectricalBetaDrawing from './ElectricalBetaDrawing.jsx';
 import BuilderCatalogueStarter from './BuilderCatalogueStarter.jsx';
 import {builderCatalogueLine} from './builderCatalogue.mjs';
 import DrawingAssemblyActions from './DrawingAssemblyActions.jsx';
+import SharedAssemblyMaterialRow from './SharedAssemblyMaterialRow.jsx';
 import {betaAssemblyResources,betaWorkForAssembly} from './drawingAssemblies.mjs';
 import {basicEmtSuggestion,canMoveGroup,csvRequests,groupLabel,newRun,newWorkspace,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
 import {betaFile} from './electricalBetaFiles.mjs';
@@ -289,6 +290,14 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  }
  const assemblySource=assemblyDocument?.blankWorkDrafts?.find(d=>d.item.id===active)?.item
   ||assemblyDocument?.entries?.flatMap(e=>e.items||[]).find(item=>item.id===active);
+ const nativeAssemblyMaterials=new Map((assemblySource?.lines||[])
+  .filter(line=>line.blankResourceKind!=='labor'&&!Object.hasOwn(assemblySource.betaMaterialSync||{},line.id))
+  .map(line=>[line.id,line]));
+ const canEditNativeMaterial=editorReady&&!!publishSharedWork&&shared?.draft;
+ const editNativeMaterial=async(resource)=>{
+  if(!writer.current||activeSelection.current!==active||!canEditNativeMaterial)throw Error('Select an editable work draft first.');
+  return publishSharedWork({id:active,assemblyMaterial:resource});
+ };
  const coveredAssemblyScopes=data.quotes.filter(q=>q.mode!=='Reference').flatMap(q=>String(q.scope||'').split(','));
  let assemblyItem=assemblySource??(shared?{...shared,qty:1,lines:shared.materials||[],blankQuotes:[]}:null);
  let assemblySourceError='';
@@ -298,7 +307,8 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   if(!onUseAssemblyAsNew)throw Error('Creating shared work drafts is unavailable.');
   const itemId=await onUseAssemblyAsNew(assembly);
   if(typeof itemId!=='string'||!itemId)throw Error('The new work draft could not be confirmed. Check Estimate before trying again.');
-  pickBetaItem(itemId);registeredSelection.current=itemId;
+  patch('runs',rows=>rows.some(r=>r.id===itemId)?rows:[...rows,{...newRun(itemId,'custom'),name:assembly.name.trim().slice(0,160),sharedName:assembly.name.trim().slice(0,160)}]);
+  pickBetaItem(itemId);setTab('Work Items');registeredSelection.current=itemId;
   setAssemblyStatus('Created a new shared work draft from '+assembly.name+'. Nothing was included in Estimate totals.');
   return true;
  }
@@ -501,12 +511,14 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
        <td>{input('Hours per unit',l.hours,hours=>patchLine(l.id,{hours,laborOverride:true,laborSourceUpdatedAt:undefined,laborValueSource:undefined}),{type:'number',min:0,step:'any'})}</td>
        <td>{input('Scope tag',l.scope,scope=>patchLine(l.id,{scope}))}</td><td>{scopeCovered(l)?'Covered by quote':money(l.material)}</td>
        <td><button type="button" onClick={()=>patchRun(r=>({...r,lines:r.lines.filter(x=>x.id!==l.id)}))}>Remove</button></td></tr>)}
-      {estimateMaterials.map(l=><tr key={l.id}><td><strong>{l.name}</strong><small>From Estimate</small></td>
+      {estimateMaterials.map(l=>canEditNativeMaterial&&nativeAssemblyMaterials.has(l.id)
+       ?<SharedAssemblyMaterialRow key={l.id} line={nativeAssemblyMaterials.get(l.id)} onCommit={editNativeMaterial}/>
+       :<tr key={l.id}><td><strong>{l.name}</strong><small>From Estimate</small></td>
        <td>{l.qty===''?'Unresolved':l.qty}</td><td>Estimate quantity</td><td>{l.unit}</td>
        <td>{l.priceNotApplicable?'N/A':money(l.price===''?null:l.price)}</td><td>{l.hoursNotApplicable?'N/A':l.hours===''||l.hours==null?'Unresolved':l.hours}</td>
        <td>—</td><td>See Estimate</td><td>Edit in Estimate</td></tr>)}
     </tbody></table></div>
-    {estimateMaterials.length>0&&<p>Estimate material rows are shown for reference; they aren’t copied into assembly rehearsal calculations.</p>}
+    {estimateMaterials.length>0&&<p>{canEditNativeMaterial?'Use Save row to sync edits on shared draft materials.':'These materials are read-only here.'} Their pricing is shown in Estimate and isn’t counted again in the assembly builder subtotal.</p>}
     {current.open.length>0&&<p>Still open: {current.open.join(', ')}.</p>}{current.unlabored>0&&<p>{current.unlabored} material line(s) without a usable labor basis.</p>}
     </>}</section></div>}
    {tab==='Vendor Quotes'&&<section><h3>Vendor quote intake</h3><p>Use stable comma-separated scope tags (for example, gear-a or fixture-l1). A material line with the same tag keeps its quantity and labor, but its material price is replaced by the carried quote. Reference-only quotes do not add any cost.</p>

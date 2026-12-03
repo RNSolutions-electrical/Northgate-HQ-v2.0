@@ -99,7 +99,7 @@ export function rebaseOpenDraftMaterials(baseline,remote,edit){
  if(!before?.isNew||!after?.isNew||before.entryId!==after.entryId)return null;
  const {lines:oldLines=[],betaMaterialSync:oldSync,...oldFields}=before.item;
  const {lines:newLines=[],betaMaterialSync:newSync,...newFields}=after.item;
- if(json(oldFields)!==json(newFields)||json(oldSync)===json(newSync))return null;
+ if(json(oldFields)!==json(newFields)||(json(oldSync)===json(newSync)&&json(oldLines)===json(newLines)))return null;
  const oldMap=new Map(oldLines.map(line=>[line.id,line])),newMap=new Map(newLines.map(line=>[line.id,line]));
  const local=new Map((edit.item.lines||[]).map(line=>[line.id,line]));
  for(const lineId of new Set([...oldMap.keys(),...newMap.keys()])){
@@ -109,4 +109,44 @@ export function rebaseOpenDraftMaterials(baseline,remote,edit){
   if(next)local.set(lineId,structuredClone(next));else local.delete(lineId);
  }
  return {...edit,item:{...edit.item,lines:[...local.values()],betaMaterialSync:structuredClone(newSync)}};
+}
+
+// Native copy edits are revision-checked by the existing shared workbench write
+// path. Keep fixed quantities, price snapshots, adjustments and quotes intact.
+export function saveSharedAssemblyMaterial(document,{id,resourceId,original,patch={},remove=false}){
+ const draft=document.blankWorkDrafts?.find(d=>d.isNew===true&&d.item?.id===id);
+ if(!draft||document.entries.some(entry=>entry.items.some(item=>item.id===id)))throw Error('This work draft is no longer editable in Assemblies.');
+ const item=draft.item;
+ const line=(item.lines||[]).find(value=>value.id===resourceId);
+ if(!line||line.blankResourceKind==='labor'||Object.hasOwn(item.betaMaterialSync||{},resourceId))
+  throw Error('This material changed in another window. Refresh and try again.');
+ if(json(original)!==json(line))throw Error('This row changed in Estimate. Reset the row to see its current values before editing again.');
+ let updated={...line};
+ if(!remove){
+  for(const [key,value] of Object.entries(patch)){
+   if(line.drawingRunQuantity&&['name','unit','qty','fixed'].includes(key))throw Error('Change the linked drawing quantity in Estimate.');
+   if(key==='name'||key==='unit'){
+    const limit=key==='name'?1000:100;
+    if(typeof value!=='string'||!value.trim()||value.trim().length>limit)throw Error('Enter a valid material description and unit.');
+    updated[key]=value.trim();
+   }else if(key==='fixed'&&typeof value==='boolean')updated.fixed=value;
+   else if(['qty','price','hours'].includes(key)){
+    const parsed=amount(value);
+    if(value!==''&&parsed===null)throw Error('Enter a nonnegative number or leave an unresolved value blank.');
+    updated[key]=value===''?(key==='qty'?'':null):parsed;
+    delete updated[key+'NotApplicable'];
+    if(key==='price'){updated.priceOverride=true;updated.overrideSource='estimate_only';}
+    if(key==='hours')updated.laborOverride=true;
+   }else throw Error('Unsupported material edit.');
+  }
+  if(updated.unit!==line.unit&&line.catalogueId){
+   for(const key of ['catalogueId','catalogueUpdatedAt','priceSourceUpdatedAt','laborSourceUpdatedAt','laborValueSource','priceNotApplicable','hoursNotApplicable'])delete updated[key];
+   if(!Object.hasOwn(patch,'price'))updated.price=null;
+   if(!Object.hasOwn(patch,'hours'))updated.hours=null;
+   updated.priceSource='estimate_override';
+  }
+  if(json(updated)===json(line))return document;
+ }
+ const lines=remove?item.lines.filter(row=>row!==line):item.lines.map(row=>row===line?updated:row);
+ return {...document,blankWorkDrafts:document.blankWorkDrafts.map(row=>row===draft?{...row,item:{...item,lines}}:row)};
 }
