@@ -3,6 +3,7 @@ import {isLinearWorkItem} from './drawingCoverage.mjs';
 import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem,numberRuns,runChoices,runMidpoint,nearestRun,translateRun} from './linearTakeoff.mjs';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
+import {counterPending} from './electricalCounterHandoff.mjs';
 const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter'],['linear','Linear Takeoff'],['select-run','Select run']];
 const read = r=>{if(r.error)throw Error(r.error.message);return r.data;};
 const startView={x:0,y:0,scale:1};
@@ -45,9 +46,10 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved}){
+export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
- const [item,setItem]=useState(work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState('pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
+ const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.length===1?eligible[0].id:'';};
+ const [item,setItem]=useState(()=>preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState(preferCount&&!readOnly?'count':'pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
  const [style,setStyle]=useState(()=>counterStyle());
  const [doc,setDoc]=useState(null),[dims,setDims]=useState(null),[history,setHistory]=useState({past:[],marks:[],future:[]}),[savedMarks,setSavedMarks]=useState(null),[working,setWorking]=useState(null);
@@ -103,6 +105,35 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  }
  const sequence=useMemo(()=>counterSequence(marks),[marks]);
  const active=work.find(w=>w.id===item),mutable=!readOnly&&!busy&&revision!==null;
+ const handledCounter=useRef(null);
+ useEffect(()=>{
+  if(!counterPending(counterRequest)||handledCounter.current===counterRequest.id)return;
+  const reply=(level,message)=>{handledCounter.current=counterRequest.id;counterRequest.reply(level,message);};
+  if(readOnly){reply('fallback','The drawing is open in the estimate tab, but it’s read-only.');return;}
+  if(error&&(!dims||revision===null)){reply('fallback','The drawing counter couldn’t load. Check the error in the estimate tab.');return;}
+  if(busy||gesture.current||path.length||calibrating||working||newOpen||movingRun||runEdit||selectedIds.length||groupEdit){
+   reply('fallback','Finish your active drawing action in the estimate tab, then try Count again. Your sheet and marks were left alone.');return;
+  }
+  if(!dims||revision===null)return;
+  // Do not select another work item or change the active drawing/sheet.
+  // A new viewer selects an item only if exactly one countable item exists.
+  if(active&&isLinearWorkItem(active)){
+   setStatus('Choose a device or fixture work item, then click Count devices.');
+   reply('selection','The current drawing work item is measured in linear feet. Choose a countable work item in the estimate tab; the current selection was kept.');
+   return;
+  }
+  const nextItem=active?.id;
+  if(item&&!nextItem)setItem('');
+  setMode('count');
+  if(nextItem){
+   setStatus('Count devices is ready. Drawing marks aren’t saved or applied automatically.');
+   reply('ready','Count devices is ready on the estimate tab. Switch to that monitor to place counters.');
+  }else{
+   setStatus('Choose a work item to count'+(onCreateWorkItem?', or explicitly create a draft work item.':'.'));
+   reply('selection','Drawing coverage is open on the estimate tab. Select a countable work item before placing counters.');
+  }
+ },[counterRequest,readOnly,error,dims,revision,busy,path,calibrating,working,newOpen,movingRun,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem]);
+
  const counts=countsFor(marks,item,file,page);
  const visible=filterSheetMarks(marks,file,page,filter?item:undefined);
  const localMarks=visible.filter(m=>m.item===item);
@@ -316,6 +347,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    return;
   }
   const kind=pointerIntent(g.kind,g.far?7:travel,1,g.button);
+  if(kind==='marker'&&isLinearWorkItem(active)){setError('Choose a countable work item before placing a counter.');return;}
   if(kind==='pan'||(kind!=='marker'&&travel<6))return;
   const endpoint=normalizedPoint(...xy,stage.current.getBoundingClientRect());
   const points=kind==='marker'?[g.point]:kind==='highlight'?[g.point,...g.trace,endpoint]:[g.point,endpoint];
@@ -437,7 +469,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   </div>
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing tools">
    <strong>Tools</strong>
-   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={id==='linear'?!item:!['pan','select','select-run'].includes(id)&&(!mutable||!item)} onClick={()=>{if(id!==mode){clearSelection();leaveRun();setGroupEdit('');}setMode(id);}}>{name}</button>)}
+   {MODES.map(([id,name])=><button key={id} type="button" aria-pressed={mode===id} disabled={id==='linear'?!item:!['pan','select','select-run'].includes(id)&&(!mutable||!item||id==='count'&&isLinearWorkItem(active))} onClick={()=>{if(id!==mode){clearSelection();leaveRun();setGroupEdit('');}setMode(id);}}>{name}</button>)}
    <button type="button" disabled={!mutable||!history.past.length} onClick={()=>historyStep('undo')}>Undo</button>
    <button type="button" disabled={!mutable||!history.future.length} onClick={()=>historyStep('redo')}>Redo</button>
    <label>Remove mark <select disabled={!mutable||!localMarks.length} aria-label="Remove mark" value="" onChange={e=>{change(marks.filter(m=>m.id!==e.target.value));pane.current?.focus({preventScroll:true});}}><option value="">Choose mark</option>{localMarks.map((m,i)=><option key={m.id} value={m.id}>{m.kind==='marker'?'Counter #'+sequence.get(m.id):m.kind==='linear'?'Run R'+m.runNumber:i+1+'. '+m.kind}</option>)}</select></label>

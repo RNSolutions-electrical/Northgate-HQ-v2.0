@@ -6,6 +6,7 @@ import {createDrawingWorkDraft,originalFromArchive} from './drawingCoverage.mjs'
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {isBetaEnabled} from './electricalBeta.mjs';
 import {betaRoute,betaStorageKey} from './electricalBetaSync.mjs';
+import {listenForCounter,makeCounterRequest,requestCounter} from './electricalCounterHandoff.mjs';
 import ElectricalBetaPreview from './ElectricalBetaPreview.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
 import {loadAssemblyUsage,loadLegacyAssemblyOrigins} from './assemblyUsage.mjs';
@@ -109,6 +110,21 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const [associatedJob,setAssociatedJob]=useState(null);
  const [packageKey,setPackageKey]=useState(null),[estimateDirty,setEstimateDirty]=useState(false),drawingEditorRef=useRef(null);
  const [betaKey,setBetaKey]=useState(null);
+ const allowBeta=!!selected?.estimate_id&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA)&&!personalMode&&division==='Electrical'&&permissions.canEstimate&&permissions.canAccessDeveloper&&!!recipeActorId;
+ const counterRouteKey=allowBeta?betaStorageKey(recipeActorId,selected.estimate_id):null;
+ const [counterRequest,setCounterRequest]=useState(null);
+ const openCounter=useCallback(request=>{
+  if(recipeActor.current!==recipeActorId||active.current?.estimate_id!==selected?.estimate_id){request.reply('fallback','Open the same estimate first.');return;}
+  if(saving.current||submitting.current||reviewing.current){request.reply('fallback','Wait for the estimate operation to finish, then try Count again.');return;}
+  request.reply('opening','Opening Estimate Packages…');
+  setCounterRequest({...request,storageKey:counterRouteKey});
+  setPackageKey(selected.estimate_id);
+ },[counterRouteKey,recipeActorId,selected?.estimate_id]);
+ useEffect(()=>{
+  if(detachedBeta||!counterRouteKey)return;
+  return listenForCounter(counterRouteKey,openCounter);
+ },[counterRouteKey,detachedBeta,openCounter]);
+
  const [coverageRefresh,setCoverageRefresh]=useState(0),[coverageSummary,setCoverageSummary]=useState(null);
  const [checklistConfig,setChecklistConfig]=useState(null);
  const markDirty=useCallback(value=>{dirty.current=value;setEstimateDirty(value);},[]);
@@ -505,8 +521,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const document={...(approvedSnapshot?.workbench_document||selected.document),approvedAt:approvedSnapshot?.approved_at||null,libraryDefaultRateCurrent:librarySettings.current?.default_rate,library:structuredClone(library.current)};
   const personalLocked=personalMode&&!['draft','returned','declined'].includes(selected.estimates?.status);
   const officialPending=!personalMode&&selected.estimates?.status==='submitted',officialApproved=!personalMode&&selected.estimates?.status==='approved';
-  const betaAvailable=isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA)&&!personalMode&&division==='Electrical'&&permissions.canEstimate&&permissions.canAccessDeveloper&&!!recipeActorId;
-  const selectedBetaKey=betaAvailable?betaStorageKey(recipeActorId,selected.estimate_id):null;
+  const betaAvailable=allowBeta;
+  const selectedBetaKey=counterRouteKey;
   const requireBeta=()=>{
    if(!betaAvailable||!recipeMounted.current||recipeActor.current!==recipeActorId||active.current?.estimate_id!==selected.estimate_id)
     throw Error('Open the same Electrical estimate in staging before continuing.');
@@ -558,7 +574,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const assertPackageCurrent=()=>{
    if(dirty.current||saving.current||active.current?.estimate_id!==selected.estimate_id||active.current?.revision!==selected.revision)throw Error('Save or reopen the estimate before using the saved drawing basis. Unsaved changes are not included.');
   };
-  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onClose={()=>detachedBeta?navigate(betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
+  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(selectedBetaKey,options):()=>{openCounter({...makeCounterRequest(),reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
   if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack" aria-label="Electrical Beta separate tab">
    {error&&<p role="alert">{error}</p>}
    {editor||<p>Electrical Beta is unavailable for this estimate or account.</p>}
@@ -574,7 +590,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
    {!personalMode&&permissions.canEstimate&&<PersonalEstimateSubmission key={'submission:'+selected.estimate_id} routeKey={location.key} locked={officialPending||officialApproved} lockedLabel={officialApproved?'Approved estimate':'Submitted for review'} lockedMessage={officialApproved?'Approved snapshot retained in Estimates. Linking to a destination is optional.':'This saved estimate is locked while awaiting a review decision.'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitOfficial}/>}
    {!personalMode&&document.blankSlateVersion!==1&&<div><button type="button" aria-haspopup="dialog" className="secondary-button" onClick={()=>setPackageKey(selected.estimate_id)}>Estimate Packages</button></div>}
-   {!personalMode&&packageKey===selected.estimate_id&&<EstimatePackageDialog key={scope+':'+selected.estimate_id} client={client} estimate={selected} approved={approvedSnapshot} defaultJob={associatedJob?.id} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} onClose={()=>setPackageKey(null)} assertCurrent={assertPackageCurrent} estimateDirty={estimateDirty} onCoverageSaved={()=>setCoverageRefresh(n=>n+1)} onCreateWorkItem={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(name,allowDirtySave)=>{
+   {!personalMode&&packageKey===selected.estimate_id&&<EstimatePackageDialog key={scope+':'+selected.estimate_id} client={client} estimate={selected} approved={approvedSnapshot} defaultJob={associatedJob?.id} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} onClose={()=>{setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest?.storageKey===selectedBetaKey?counterRequest:null} assertCurrent={assertPackageCurrent} estimateDirty={estimateDirty} onCoverageSaved={()=>setCoverageRefresh(n=>n+1)} onCreateWorkItem={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(name,allowDirtySave)=>{
     const id=crypto.randomUUID();
     await saveDrawingEstimateChange(document=>createDrawingWorkDraft(document,name,id),allowDirtySave);
     return id;

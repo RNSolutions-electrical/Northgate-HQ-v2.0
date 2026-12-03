@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 import ElectricalBetaDrawing from './ElectricalBetaDrawing.jsx';
-import {basicEmtSuggestion,canMoveGroup,carrySheetCount,csvRequests,groupLabel,newRun,newWorkspace,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
+import {basicEmtSuggestion,canMoveGroup,csvRequests,groupLabel,newRun,newWorkspace,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
 import {betaFile} from './electricalBetaFiles.mjs';
 import {betaChanged,claimBetaWriter,readBeta} from './electricalBetaSync.mjs';
 import './electricalBeta.css';
@@ -11,7 +11,7 @@ const input=(label,value,change,opts={})=><label>{label}<input {...opts} value={
 const select=(label,value,change,options)=><label>{label}<select value={value??''} onChange={e=>change(e.target.value)}>{options.map(o=><option key={o[0]} value={o[0]}>{o[1]}</option>)}</select></label>;
 const routeOptions=[['home','Home Run'],['conduit','Conduit Run'],['cable','Cable Run']];
 const kindOptions=[...routeOptions,['device','Device Assembly'],['light','Lighting & Fixture'],['equipment','Equipment Connection'],['custom','Custom Assembly']];
-export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,detached=false}){
+export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,detached=false}){
  const [data,showData]=useState(()=>fromStorage(storageKey)),[active,setActive]=useState(''),[tab,setTab]=useState('Work Items'),[now,setNow]=useState(Date.now),[query,setQuery]=useState(''),[std,setStd]=useState(true),[drawing,setDrawing]=useState(false),[err,setErr]=useState(''),[newName,setNewName]=useState(''),[groupName,setGroupName]=useState(''),[chosen,setChosen]=useState([]),[undo,setUndo]=useState(null);
  const run=data.runs.find(r=>r.id===active),qResult=quoteReview(data.quotes);
  const [drawingSources,setDrawingSources]=useState([]),[drawingNote,setDrawingNote]=useState(''),[savingCopy,setSavingCopy]=useState(false),[copy,setCopy]=useState(null),[copyError,setCopyError]=useState('');
@@ -19,6 +19,23 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  const [quoteFileError,setQuoteFileError]=useState('');
  const [recipeIssue,setRecipeIssue]=useState('');
  const [lastRemoved,setLastRemoved]=useState(null);
+ const [counterStatus,setCounterStatus]=useState(''),[counterBusy,setCounterBusy]=useState(false);
+ const counterAbort=useRef(null);
+ useEffect(()=>()=>counterAbort.current?.abort(),[]);
+ async function countDrawing(){
+  if(!onCountDrawing||counterAbort.current)return;
+  const controller=new AbortController();counterAbort.current=controller;
+  setCounterBusy(true);setCounterStatus(detached?'Finding the estimate tab…':'Opening Estimate Packages…');
+  try{
+   const reply=await onCountDrawing({signal:controller.signal,onUpdate:setCounterStatus});
+   if(!controller.signal.aborted)setCounterStatus(reply.message);
+  }catch{
+   if(!controller.signal.aborted)setCounterStatus('Open Estimate Packages → Open drawing coverage → Count devices in the estimate tab.');
+  }finally{
+   counterAbort.current=null;if(!controller.signal.aborted)setCounterBusy(false);
+  }
+ }
+
  const inFlight=useRef(false);
  const materials=useMemo(()=>searchMaterials([...data.materials,...catalogue],query,std),[data.materials,catalogue,query,std]);
  const syncLocks=typeof navigator!=='undefined'&&navigator.locks;
@@ -158,7 +175,8 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     <button type="button" disabled={!timerNote.trim()||newMinutes===''||!Number.isFinite(Number(newMinutes))||Number(newMinutes)<0||data.timer.started!=null} onClick={()=>{patch('timer',t=>({...t,ms:Number(newMinutes)*60000,corrections:[...(t.corrections||[]),{before:t.ms,after:Number(newMinutes)*60000,note:timerNote.trim(),at:new Date().toISOString()}]}));setTimerCorrection(false);}}>Save time correction</button>
    </div>}
    {err&&<p role="alert">{err}</p>}
-   <nav className="eb-nav" aria-label="Electrical Beta tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
+   <nav className="eb-nav" aria-label="Electrical Beta tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{onCountDrawing&&<button type="button" onClick={countDrawing} disabled={counterBusy}>Count</button>}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
+   {counterStatus&&<p role="status">{counterStatus}</p>}
    {tab==='Work Items'&&<div className="eb-grid">
     <aside><h3>Work items</h3><div className="eb-row">{kindOptions.map(([k,label])=><button type="button" key={k} onClick={()=>add(k)}>+ {label}</button>)}</div>
     <button type="button" onClick={()=>{add('conduit');showDrawing(true);}}>Draw a run first</button>
@@ -195,10 +213,11 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
       {select('Fitting style',run.emtStyle,v=>runFields({emtStyle:v}),[['','Choose'],['SET-SCREW','Set screw'],['COMPRESSION','Compression'],['RAINTIGHT-COMPRESSION','Rain-tight compression']])}
       <button type="button" onClick={suggestEmt}>Add starter materials</button>
     </div><p>Use these suggestions for an EMT run with two connector terminations. Review all fittings, fittings already in other assemblies, and conductor counts.</p>{recipeIssue&&<p role="status">{recipeIssue}</p>}</details>}
-    <div className="eb-row">{(route||counting)&&<button type="button" onClick={showDrawing}>{drawing?'Hide drawing':counting?'Count on drawing':'Measure on drawing'}</button>}
+    <div className="eb-row">{route&&<button type="button" onClick={showDrawing}>{drawing?'Hide drawing':'Measure on drawing'}</button>}
      <button type="button" onClick={()=>{setLastRemoved(run);patch('runs',rs=>rs.filter(r=>r.id!==active));setChosen(xs=>xs.filter(x=>x!==active));setActive('');}}>Remove beta work item</button></div>
+    {counting&&<p>{detached?'Uses the existing drawing counter in your estimate tab.':'Uses the existing drawing counter in Estimate Packages.'} Drawing marks and quantities stay in Estimate Packages until you choose how to carry them.</p>}
     {counting&&run.countSheets?.length>0&&<p>Drawing counts: {run.countSheets.map(s=>s.file+' page '+s.page+': '+s.points.length).join(' · ')}</p>}
-    {drawing&&<>{drawingNote&&<p role="status">{drawingNote}</p>}<ElectricalBetaDrawing key={run.id} countMode={counting} onCarry={fields=>fields.countEvidence?patchRun(r=>carrySheetCount(r,fields.countEvidence)):runFields(fields)} drawingSources={drawingSources} loadDrawing={loadDrawing}/></>}
+    {drawing&&<>{drawingNote&&<p role="status">{drawingNote}</p>}<ElectricalBetaDrawing key={run.id} onCarry={runFields} drawingSources={drawingSources} loadDrawing={loadDrawing}/></>}
     <h3>Add material</h3>
     <div className="eb-row">{input('Search staging catalog',query,setQuery)}<button type="button" aria-pressed={std} onClick={()=>setStd(true)}>Standard</button><button type="button" aria-pressed={!std} onClick={()=>setStd(false)}>Full</button></div>
     <p>{std?'Standard starter set: existing records matched to the catalog rules. Unmatched items remain available in Full.':'Full staging catalog. Limit 60 results per search.'}</p>
