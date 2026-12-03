@@ -6,3 +6,7 @@
 .hq-catalogue-install p{margin:.3rem 0}
 .hq-catalogue-workspace .estimator-catalogue-embedded{margin-top:.8rem;padding:clamp(.55rem,1.5vw,1rem);background:#fff;border:1px solid #d2deea;border-radius:.55rem}
 .hq-catalogue-workspace .estimator-catalogue-embedded .estimator-catalogue-header h2{font-size:1rem}
+.hq-catalogue-views{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.75rem}
+.hq-catalogue-views a{display:inline-flex;align-items:center;gap:.4rem;padding:.45rem .65rem;border-radius:.4rem;color:#25436a;text-decoration:none}
+.hq-catalogue-views a:hover{background:#eef4fb}
+.hq-catalogue-views a[aria-current=page]{background:#214877;color:white;font-weight:600}

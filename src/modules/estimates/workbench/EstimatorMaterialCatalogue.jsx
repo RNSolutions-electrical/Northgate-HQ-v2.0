@@ -24,7 +24,7 @@ export default function EstimatorMaterialCatalogue({catalogue=[],initialView='st
   return()=>{mounted.current=false;if(node?.open)node.close();};
  },[]);
  useEffect(()=>{setFamily('');setPage(0);},[view]);
- useEffect(()=>{onDialogChange?.(!!adding);return()=>onDialogChange?.(false);},[adding,onDialogChange]);
+ useEffect(()=>{onDialogChange?.(!!(adding||editing||creating||archiving||saving));return()=>onDialogChange?.(false);},[adding,editing,creating,archiving,saving,onDialogChange]);
  function close(){if(!busy.current)onClose?.();}
  function canEdit(material){return !!onEditMaterial&&canEditMaterial?.(material)===true;}
  function backToResults(){if(busy.current)return;setEditing(null);setCreating(null);setArchiving(null);setEditError('');requestAnimationFrame(()=>search.current?.focus());}

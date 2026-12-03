@@ -11,7 +11,7 @@ export function installableHQApps({environment,estimatorFlag,permissions}){
  });
  const catalogue=catalogueManifestFor(environment).manifest;
  if(canOpenCatalogueApp(permissions)&&catalogueAppAvailable(environment))result.push({
-  id:'catalogue',label:'Material Catalogue',description:'Search Standard and Full catalogues and edit shared materials if your HQ account allows it.',href:catalogue.start_url,icon:catalogue.icons[0].src,installLabel:'Install Catalogue App',
+  id:'catalogue',label:'Material Catalogue',description:'Browse materials and open the shared Assembly Library in one window, with your existing HQ permissions.',href:catalogue.start_url,icon:catalogue.icons[0].src,installLabel:'Install Catalogue App',
  });
  const daybook=daybookManifestFor(environment).manifest;
  if(canOpenDaybookApp(permissions)&&daybookAppAvailable(environment))result.push({

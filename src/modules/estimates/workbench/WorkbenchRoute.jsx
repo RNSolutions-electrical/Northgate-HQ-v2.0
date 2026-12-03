@@ -75,7 +75,7 @@ function EditorFrame({document,onSave,onApprove,approvedSnapshot,permissions,onD
 function EstimatorPageHeading({panel,jobName}){
  return <h1 className="estimator-page-heading"><strong>{estimatorPanelLabels[panel]}</strong>{' - '}<span>{jobName}</span></h1>;
 }
-export default function WorkbenchRoute({libraryOnly=false}){
+export default function WorkbenchRoute({libraryOnly=false,libraryExitPath,libraryExitLabel}){
  const location=useLocation(),navigate=useNavigate(),{estimateId}=useParams();
  const inApp=isEstimatorWindow(import.meta.env.VITE_APP_ENV||'production',location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches,import.meta.env.VITE_ELECTRICAL_BETA);
  const panel=estimatorPanel(location.search),legacy=isLegacyEstimator(location.search);
@@ -90,7 +90,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const permissions=usePermissions(),{getToken,userId:recipeActorId}=useAuth();
  const recipeActor=useRef(recipeActorId),recipeMounted=useRef(true);recipeActor.current=recipeActorId;
  useEffect(()=>{recipeMounted.current=true;return()=>{recipeMounted.current=false;};},[]);
- const {setEstimatesNavVisible}=useOutletContext();
+ const {setEstimatesNavVisible}=useOutletContext()||{};
  const personalOnly=permissions.canSavePersonalWork&&!permissions.canEstimate&&!permissions.canApproveEstimates;
  const view=estimatesSectionFromLocation(location.pathname,location.search,permissions,location.state);
  const personalMode=personalOnly||view==='personal';
@@ -285,9 +285,9 @@ export default function WorkbenchRoute({libraryOnly=false}){
  },[getToken,permissions.userId,division]);
 
  useEffect(()=>{
-  setEstimatesNavVisible(libraryOnly||(!selected&&!selectedReview));
+  setEstimatesNavVisible?.(libraryOnly||(!selected&&!selectedReview));
  },[libraryOnly,selected,selectedReview,setEstimatesNavVisible]);
- useEffect(()=>()=>setEstimatesNavVisible(true),[setEstimatesNavVisible]);
+ useEffect(()=>()=>setEstimatesNavVisible?.(true),[setEstimatesNavVisible]);
  const reloadChecklist=useCallback(async()=>{
   try{const db=await client(),result=await db.from('estimate_checklist_definitions').select('*').order('sort_order');if(result.error)throw result.error;setChecklistConfig(result.data);}
   catch{setChecklistConfig(null);}
@@ -619,7 +619,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  if(estimateId&&!selected)return <section className="workspace-stack"><h2>Estimate unavailable</h2><p>{error?'The estimate could not be loaded.':'This estimate may be archived, unavailable, or outside your access.'}</p><button type="button" className="secondary-button" onClick={exit}>Back to Estimates</button></section>;
  if(!reviewMode&&!librarySettings.current)return <p role="alert">{error||'Assembly Library rate settings are unavailable.'}</p>;
   if(libraryOnly&&personalOnly)return <p>Shared assembly access requires estimating authority. Personal assemblies remain inside My Estimates.</p>;
- if(libraryOnly)return <>{error&&<p role="alert">{error}</p>}<EditorFrame document={{...newLaborRates(seed('Assembly library'),librarySettings.current),librarySettings:librarySettings.current,library:structuredClone(library.current)}} onSaveLibrarySettings={permissions.canEditCatalog?saveRateSettings:undefined} onLoadLibraryRates={loadLibraryRates} onSave={saveLibrary} permissions={permissions} onDirty={markDirty} onExit={()=>navigate('/estimates')} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} libraryOnly sharedRecipeClient={permissions.canEstimate?recipeSessionClient:undefined} libraryDivision={division} onLoadAssemblyUsage={permissions.canEstimate?readAssemblyUsage:undefined} onLoadAssemblyOrigins={permissions.canEstimate?loadAssemblyOrigins:undefined} onCatalogueMaterial={permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={archiveAssembly}/></>;
+ if(libraryOnly)return <>{error&&<p role="alert">{error}</p>}<EditorFrame document={{...newLaborRates(seed('Assembly library'),librarySettings.current),librarySettings:librarySettings.current,library:structuredClone(library.current)}} onSaveLibrarySettings={permissions.canEditCatalog?saveRateSettings:undefined} onLoadLibraryRates={loadLibraryRates} onSave={saveLibrary} permissions={permissions} onDirty={markDirty} onExit={()=>navigate(libraryExitPath||'/estimates')} libraryExitLabel={libraryExitLabel} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} libraryOnly sharedRecipeClient={permissions.canEstimate?recipeSessionClient:undefined} libraryDivision={division} onLoadAssemblyUsage={permissions.canEstimate?readAssemblyUsage:undefined} onLoadAssemblyOrigins={permissions.canEstimate?loadAssemblyOrigins:undefined} onCatalogueMaterial={permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={archiveAssembly}/></>;
  if(selectedReview){
   if(!['official_estimate','standalone_estimate'].includes(selectedReview.destination_key))return <section className="workspace-stack">
    <WorkspaceHeader eyebrow={selectedReview.task_type} title={selectedReview.estimate_name||'Shared estimating change'} description={`Submitted by ${selectedReview.submitted_by_name} for ${selectedReview.target_division||'company review'}.`} descriptionIsDiagnostic={false} actions={<button className="secondary-button" type="button" onClick={()=>{setSelectedReview(null);setWorkflow({reason:'',busy:false,error:'',success:''});}}><ArrowLeft size={16}/>Review queue</button>}/>

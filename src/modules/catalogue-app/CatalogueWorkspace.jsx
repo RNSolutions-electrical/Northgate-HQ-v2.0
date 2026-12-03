@@ -1,4 +1,5 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {Link,useBlocker,useLocation} from 'react-router-dom';
 import {useAuth,UserButton} from '@clerk/clerk-react';
 import {usePermissions} from '../../hooks/usePermissions.js';
 import {createSupabaseClient} from '../../services/supabaseClient.js';
@@ -10,10 +11,11 @@ import {canEditEstimatorMaterial,prepareEstimatorCatalogueEdit,prepareEstimatorC
 import EstimatorMaterialCatalogue from '../estimates/workbench/EstimatorMaterialCatalogue.jsx';
 import EstimatorRibbon from '../estimates/workbench/EstimatorRibbon.jsx';
 import RibbonGlyph from '../estimates/workbench/RibbonGlyph.jsx';
-import {canOpenCatalogueApp,catalogueManifestFor} from './catalogueApp.mjs';
+import {canOpenCatalogueApp,canOpenCatalogueAssemblyLibrary,catalogueAppView,catalogueAppViewUrl,catalogueManifestFor} from './catalogueApp.mjs';
 import {WorkspaceLoading} from '../../components/ui/WorkspaceLoading.jsx';
 import './catalogueWorkspace.css';
 
+const WorkbenchRoute=lazy(()=>import('../estimates/workbench/WorkbenchRoute.jsx'));
 const environment=import.meta.env.VITE_APP_ENV||'production';
 const scope=catalogueManifestFor(environment).scope;
 const hqRoot=scope.replace(/catalogue\/$/,'');
@@ -38,6 +40,14 @@ function CatalogueInstall(){
 
 function CatalogueBody({permissions,actor,getToken}){
  const [rows,setRows]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[view,setView]=useState('standard');
+ const [editing,setEditing]=useState(false);
+ const blocker=useBlocker(({currentLocation,nextLocation})=>{
+  if(currentLocation.pathname===nextLocation.pathname&&currentLocation.search===nextLocation.search)return false;
+  if(saving)return true;
+  return editing&&!window.confirm('Leave the catalogue form without saving?');
+ });
+ useEffect(()=>{if(blocker.state==='blocked')blocker.reset();},[blocker]);
+ useEffect(()=>{if(!editing&&!saving)return;const warn=event=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[editing,saving]);
  const live=useRef(false),generation=useRef(0),saveRequest=useRef(null),working=useRef(false),[saving,setSaving]=useState(false);
  async function authorizedClient(valid){
   if(!valid())throw Error('The catalogue session changed. Open the Catalogue again.');
@@ -92,21 +102,34 @@ function CatalogueBody({permissions,actor,getToken}){
   {id:'standard-catalogue',label:'Standard Catalog',pressed:view==='standard',onClick:()=>setView('standard')},
   {id:'full-catalogue',label:'Full Catalog',pressed:view==='full',onClick:()=>setView('full')},
  ];
- return <main className="hq-catalogue-workspace">
-  <header className="hq-catalogue-header"><div><h1>Material Catalogue</h1><p>{environment==='staging'?'STAGING · Test catalogue only':'Northgate HQ · Shared material catalogue'}</p></div><UserButton/></header>
+ return <>
   <EstimatorRibbon actorId={actor} actions={actions} tabs={[
    {id:'files',label:'Files',content:<div className="hq-catalogue-commands"><CatalogueInstall/><CatalogAction action={actions[0]}/><a href={hqRoot} target="_blank" rel="noopener noreferrer">Open full HQ</a></div>},
    {id:'catalog',label:'Catalog',content:<div className="hq-catalogue-commands">{actions.slice(1).map(action=><CatalogAction key={action.id} action={action}/>)}</div>},
   ]}/>
   {loading&&<p role="status">Loading catalogue…</p>}{error&&<p role="alert">{error}</p>}
   {(!loading||rows.length>0)&&(!error||rows.length>0)&&<EstimatorMaterialCatalogue embedded catalogue={rows}
-   initialView={view} requestedView={view} onViewChange={setView} canEditMaterial={canEdit} catalogueManagement={catalogueManagement} onEditMaterial={permissions.canEditCatalog?save:undefined}/>}
- </main>;
+   initialView={view} requestedView={view} onViewChange={setView} onDialogChange={setEditing} canEditMaterial={canEdit} catalogueManagement={catalogueManagement} onEditMaterial={permissions.canEditCatalog?save:undefined}/>}
+ </>;
 }
 
 export default function CatalogueWorkspace(){
- const permissions=usePermissions(),{userId,getToken}=useAuth();
+ const permissions=usePermissions(),{userId,getToken}=useAuth(),location=useLocation();
  if(permissions.isLoading)return <WorkspaceLoading centered label="Checking your catalogue access…"/>;
  if(permissions.error||!userId||!canOpenCatalogueApp(permissions))return <main className="hq-catalogue-workspace"><h1>Material Catalogue</h1><p role="alert">Your account does not have access to this catalogue.</p><a href={hqRoot}>Return to HQ</a></main>;
- return <CatalogueBody key={userId} actor={userId} permissions={permissions} getToken={getToken}/>;
+ const view=catalogueAppView(location.search),canUseAssemblies=canOpenCatalogueAssemblyLibrary(permissions);
+ const materialsHref=catalogueAppViewUrl(location.search,'materials');
+ const assembliesHref=catalogueAppViewUrl(location.search,'assemblies');
+ const division=new URLSearchParams(location.search).get('division')||permissions.division||'';
+ return <main className="hq-catalogue-workspace">
+  <header className="hq-catalogue-header"><div><h1>Material Catalogue</h1><p>{environment==='staging'?'STAGING · Test catalogue only':'Northgate HQ · Shared estimating library'}</p></div><UserButton/></header>
+  {canUseAssemblies&&<nav className="hq-catalogue-views" aria-label="Catalogue views">
+   <Link to={materialsHref} aria-current={view==='materials'?'page':undefined}><RibbonGlyph id="catalog"/> Materials</Link>
+   <Link to={assembliesHref} aria-current={view==='assemblies'?'page':undefined}><RibbonGlyph id="assemblies"/> Assembly Library</Link>
+  </nav>}
+  {view==='assemblies'?(canUseAssemblies
+   ?<Suspense fallback={<WorkspaceLoading label="Opening Assembly Library…"/>}><WorkbenchRoute key={JSON.stringify([userId,division])} libraryOnly libraryExitPath={materialsHref} libraryExitLabel="Materials" /></Suspense>
+   :<p role="alert">This account doesn’t have Assembly Library access. <Link to={materialsHref}>Return to materials</Link></p>)
+   :<CatalogueBody key={userId} actor={userId} permissions={permissions} getToken={getToken}/>}
+ </main>;
 }

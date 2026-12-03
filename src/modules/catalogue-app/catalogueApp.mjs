@@ -4,6 +4,16 @@ export const isCatalogueAppRoute=pathname=>/^\/(?:northgate\/)?catalogue\/?$/.te
 export function canOpenCatalogueApp(permissions){
  return permissions?.permissionSource==='server'&&(permissions.canEstimate===true||permissions.canEditCatalog===true);
 }
+export function canOpenCatalogueAssemblyLibrary(permissions){
+ return canOpenCatalogueApp(permissions)&&(permissions.canEstimate===true||permissions.canApproveEstimates===true);
+}
+export const catalogueAppView=search=>new URLSearchParams(search).get('catalogueView')==='assemblies'?'assemblies':'materials';
+export function catalogueAppViewUrl(search,view){
+ const params=new URLSearchParams(search);
+ if(view==='assemblies')params.set('catalogueView','assemblies');
+ else params.delete('catalogueView');
+ return catalogueAppRoute+(params.size?'?'+params:'');
+}
 export function catalogueManifestFor(environment){
  const prefix=environment==='production'?'/northgate':'';
  const assetPath=prefix+'/catalogue-app';
@@ -13,7 +23,7 @@ export function catalogueManifestFor(environment){
   manifest:{
    id:scope,name:environment==='production'?'Northgate Material Catalogue':'Northgate Material Catalogue (Staging)',
    short_name:environment==='production'?'HQ Catalogue':'HQ Catalogue Staging',
-   description:'Browse and manage Northgate HQ material records using your HQ sign-in. Internet access required.',
+   description:'Browse materials and access the shared Assembly Library using your HQ sign-in and permissions. Internet access required.',
    start_url:scope,scope,display:'standalone',background_color:'#f7f9fb',theme_color:'#0b5148',
    icons:[192,512].map(n=>({src:assetPath+'/icon-'+n+'.png',sizes:n+'x'+n,type:'image/png',purpose:'any'})),
   },
