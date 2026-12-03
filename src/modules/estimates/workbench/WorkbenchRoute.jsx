@@ -76,7 +76,7 @@ function EstimatorPageHeading({panel,jobName}){
 }
 export default function WorkbenchRoute({libraryOnly=false}){
  const location=useLocation(),navigate=useNavigate(),{estimateId}=useParams();
- const inApp=isEstimatorWindow(import.meta.env.VITE_APP_ENV,location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches,import.meta.env.VITE_ELECTRICAL_BETA);
+ const inApp=isEstimatorWindow(import.meta.env.VITE_APP_ENV||'production',location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches,import.meta.env.VITE_ELECTRICAL_BETA);
  const panel=estimatorPanel(location.search),legacy=isLegacyEstimator(location.search);
  const counterDesk=panel==='drawings';
  const detachedBeta=panel==='assemblies';
@@ -130,7 +130,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const [associatedJob,setAssociatedJob]=useState(null);
  const [packageKey,setPackageKey]=useState(null),[estimateDirty,setEstimateDirty]=useState(false),drawingEditorRef=useRef(null);
  const [betaKey,setBetaKey]=useState(null);
- const modernSupported=!!selected?.estimate_id&&supportsModernEstimator({environment:import.meta.env.VITE_APP_ENV,flag:import.meta.env.VITE_ELECTRICAL_BETA,
+ const modernSupported=!!selected?.estimate_id&&supportsModernEstimator({environment:import.meta.env.VITE_APP_ENV||'production',flag:import.meta.env.VITE_ELECTRICAL_BETA,
   division,canEstimate:permissions.canEstimate,personal:personalMode,actorId:recipeActorId,document:selected.document});
  const allowBeta=modernSupported&&!legacy;
  const counterRouteKey=allowBeta?betaStorageKey(recipeActorId,selected.estimate_id):null;
@@ -812,7 +812,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    <p className="estimate-review-revision">{reviewRevisionLabel(selected.reviewRevision)}</p>
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
    {!personalMode&&permissions.canEstimate&&<PersonalEstimateSubmission key={'submission:'+selected.estimate_id} routeKey={location.key} locked={officialPending||officialApproved} lockedLabel={officialApproved?'Approved estimate':'Submitted for review'} lockedMessage={officialApproved?'Approved snapshot retained in Estimates. Linking to a destination is optional.':'This saved estimate is locked while awaiting a review decision.'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitOfficial}/>}
-   {!personalMode&&document.blankSlateVersion!==1&&division==='Electrical'&&estimatorWebAvailable(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA)&&<p>Legacy estimate template. It opens unchanged in the original estimator.</p>}
+   {!personalMode&&document.blankSlateVersion!==1&&division==='Electrical'&&estimatorWebAvailable(import.meta.env.VITE_APP_ENV||'production',import.meta.env.VITE_ELECTRICAL_BETA)&&<p>Legacy estimate template. It opens unchanged in the original estimator.</p>}
    {!personalMode&&document.blankSlateVersion!==1&&<div><button type="button" aria-haspopup="dialog" className="secondary-button" onClick={()=>setPackageKey(selected.estimate_id)}>Estimate Packages</button></div>}
    {!personalMode&&packageKey===selected.estimate_id&&<EstimatePackageDialog modern={betaAvailable} workspaceNavigation={workspaceNav('drawings')} catalogue={betaAvailable?catalogue:undefined} workspaceActions={workspaceActions} assemblyTools={assemblyTools} key={scope+':'+selected.estimate_id} workspaceRef={counterActionsRef} workspaceTools={counterTools} selectedSharedItemId={linkedSelection.forRole('Counter')?.id} selectedSharedItemToken={linkedSelection.forRole('Counter')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Counter',id):undefined} resume={counterResume} readPosition={getCounterPosition} reopenCoverage={reopenInlineCoverage} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} defaultJob={associatedJob?.id} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} onClose={()=>{setReopenInlineCoverage(false);setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest?.storageKey===selectedBetaKey?counterRequest:null} assertCurrent={assertPackageCurrent} estimateDirty={estimateDirty} onCoverageSaved={()=>setCoverageRefresh(n=>n+1)} onCreateWorkItem={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(name,allowDirtySave)=>{
     const id=crypto.randomUUID();
@@ -829,14 +829,14 @@ export default function WorkbenchRoute({libraryOnly=false}){
  }
  return <section className="workspace-stack">
   <WorkspaceHeader eyebrow="Workspace" title={reviewMode?'Estimate review queue':personalMode?'My Estimates':division+' Estimates'} description={reviewMode?'Review exact submitted payloads before promoting, returning, or declining them.':personalMode?'Private working estimates remain unpublished until submitted for review.':'Build pricing, prepare a client proposal, and retain approved versions.'} descriptionIsDiagnostic={false} actions={<><span className="estimate-workbench-directory-links">{!personalOnly&&view!=='official'&&<button className="secondary-button" type="button" onClick={()=>switchView('official')}>Official estimates</button>}{!personalOnly&&view!=='personal'&&<button className="secondary-button" type="button" onClick={()=>switchView('personal')}>My Estimates</button>}{permissions.canApproveEstimates&&view!=='review'&&<button className="secondary-button" type="button" onClick={()=>switchView('review')}>Review submissions</button>}{!personalMode&&!reviewMode&&<button className="secondary-button" type="button" onClick={()=>navigate('/estimates/assemblies')}>Assembly library</button>}</span><button className="secondary-button" type="button" onClick={reload}><RefreshCw size={16}/>Refresh</button></>}/>
-  {division==='Electrical'&&!personalMode&&!reviewMode&&permissions.canEstimate&&estimatorWebAvailable(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA)&&<EstimatorInstall/>}
+  {division==='Electrical'&&!personalMode&&!reviewMode&&permissions.canEstimate&&estimatorWebAvailable(import.meta.env.VITE_APP_ENV||'production',import.meta.env.VITE_ELECTRICAL_BETA)&&<EstimatorInstall/>}
   {error&&<p role="alert">{error}</p>}
   {workflow.error&&<p role="alert">{workflow.error}</p>}
   {workflow.success&&<p role="status">{workflow.success}</p>}
   {!reviewMode&&!showArchived&&(permissions.canEstimate||personalMode)&&<form className="job-financials-form estimate-create-form" onSubmit={create}>
    <h2>Create estimate</h2><div className="estimate-create-grid">
     <label>Project name (optional for drafts)<input type="text" name="name" placeholder="A timestamp will name this draft"/></label><label>Customer (optional for drafts)<input type="text" name="customer"/></label>
-    <label>Template<select name="template" defaultValue="Default"><option value="Default">{division==='Electrical'&&estimatorWebAvailable(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA)?'Estimate':'Default'}</option>{Object.keys(sections).map(s=><option key={s}>{s}</option>)}</select></label>
+    <label>Template<select name="template" defaultValue="Default"><option value="Default">{division==='Electrical'&&estimatorWebAvailable(import.meta.env.VITE_APP_ENV||'production',import.meta.env.VITE_ELECTRICAL_BETA)?'Estimate':'Default'}</option>{Object.keys(sections).map(s=><option key={s}>{s}</option>)}</select></label>
    <button className="primary-button" disabled={creating||!!error}><Plus size={16}/>{creating?'Creating...':'Create estimate'}</button></div>
   </form>}
   {!reviewMode&&<div><button type="button" className="secondary-button" disabled={archiveBusy} onClick={()=>{setRows([]);setShowArchived(value=>!value);}}>{showArchived?'Show active estimates':'Show archived estimates'}</button><p>{showArchived?'Archived estimates are retained for recovery. Restore an estimate before opening it.':personalMode?'Archiving a personal copy only hides it from this list. Official estimates stay unchanged.':'Archiving retains approved versions and linked job history.'}</p></div>}

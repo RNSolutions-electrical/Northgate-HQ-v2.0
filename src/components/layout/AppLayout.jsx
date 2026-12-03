@@ -84,7 +84,7 @@ export function AppLayout() {
     );
   }
 
-  if(permissions.canEstimate&&isEstimatorWindow(import.meta.env.VITE_APP_ENV,location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches,import.meta.env.VITE_ELECTRICAL_BETA)){
+  if(permissions.canEstimate&&isEstimatorWindow(import.meta.env.VITE_APP_ENV||'production',location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches,import.meta.env.VITE_ELECTRICAL_BETA)){
     const directory=/^\/estimates\/?$/.test(location.pathname);
     return <main>{directory&&<header className="est-app-head"><strong>Northgate Estimator</strong><small>{import.meta.env.VITE_APP_ENV==='staging'?'STAGING · Test data only':'Production · Live estimate data'}</small></header>}
       <div className="est-app-content"><Outlet context={{setInventoryReviewCount,setJobsNavState,setEstimatesNavVisible,setDocumentsNavCounts}} /></div>

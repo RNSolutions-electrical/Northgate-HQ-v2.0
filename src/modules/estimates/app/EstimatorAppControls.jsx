@@ -10,7 +10,7 @@ export function EstimatorInstall(){
   const listener=e=>{e.preventDefault();window.__hqEstimatorInstallPrompt=e;setPrompt(e);};
   const done=()=>{window.__hqEstimatorInstallPrompt=null;setPrompt(null);setHelp(false);};
   if(!document.querySelector('link[data-estimator-manifest]')){
-   const l=document.createElement('link');l.rel='manifest';l.href=estimatorManifestFor(import.meta.env.VITE_APP_ENV).manifestPath;l.dataset.estimatorManifest='';document.head.append(l);
+   const l=document.createElement('link');l.rel='manifest';l.href=estimatorManifestFor(import.meta.env.VITE_APP_ENV||'production').manifestPath;l.dataset.estimatorManifest='';document.head.append(l);
   }
   window.addEventListener('beforeinstallprompt',listener);window.addEventListener('appinstalled',done);
   return()=>{window.removeEventListener('beforeinstallprompt',listener);window.removeEventListener('appinstalled',done);};
