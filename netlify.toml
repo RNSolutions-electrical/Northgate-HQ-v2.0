@@ -26,6 +26,14 @@
   status = 200
   force = true
 
+# The estimator install manifest and icons must not fall through to the SPA
+# sign-in route when the gateway preserves the /northgate mount prefix.
+[[redirects]]
+  from = "/northgate/estimator-app/*"
+  to = "/estimator-app/:splat"
+  status = 200
+  force = true
+
 # SPA fallback — every route serves index.html so deep links resolve.
 # This site sits behind the rnsolutions.net proxy; see DEPLOY.md.
 [[redirects]]

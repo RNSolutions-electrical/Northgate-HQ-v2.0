@@ -22,10 +22,13 @@ export default defineConfig(({ command, mode }) => {
    name:'electrical-estimator-manifest',
    apply:'build',
    async generateBundle(){
-    this.emitFile({type:'asset',fileName:'estimator-app/manifest.webmanifest',source:JSON.stringify(estimatorManifestFor(resolveAppEnvironment(env)).manifest)});
-    const icon=readFileSync(new URL('./public/app-icon-512.png',import.meta.url));
-    this.emitFile({type:'asset',fileName:'estimator-app/icon-512.png',source:icon});
-    this.emitFile({type:'asset',fileName:'estimator-app/icon-192.png',source:readFileSync(new URL('./public/estimator-icon-192.png',import.meta.url))});
+    const appEnv=resolveAppEnvironment(env);
+    const manifest=JSON.stringify(estimatorManifestFor(appEnv).manifest);
+    const icons=[192,512].map(n=>[n,readFileSync(new URL(n===192?'./public/estimator-icon-192.png':'./public/app-icon-512.png',import.meta.url))]);
+    for(const prefix of (appEnv==='production'?['','northgate/']:[''])){
+     this.emitFile({type:'asset',fileName:prefix+'estimator-app/manifest.webmanifest',source:manifest});
+     for(const [n,source] of icons)this.emitFile({type:'asset',fileName:prefix+'estimator-app/icon-'+n+'.png',source});
+    }
    },
   }]:[])],
   base,
