@@ -697,7 +697,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   };
   const canUseDrawingAssemblies=betaAvailable&&permissions.canEstimate&&!personalMode&&!officialPending&&!officialApproved&&!!canSyncShared;
   const loadDrawingAssemblies=async()=>{
-   requireBeta();const db=await recipeSessionClient();requireBeta();
+   requireBeta();const db=await sharedClient();requireBeta();
    const rows=await loadAssemblyLibrary(db,division);requireBeta();return rows;
   };
   const useDrawingAssembly=async(assembly,targetId)=>{
