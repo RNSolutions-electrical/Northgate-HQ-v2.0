@@ -1,6 +1,9 @@
+import EstimatorRibbon,{workspaceFavoriteCommands} from './EstimatorRibbon.jsx';
+import {useImperativeHandle} from 'react';
 import {useUser} from '@clerk/clerk-react';
 import EstimateDrawingCoverage from './EstimateDrawingCoverage.jsx';
 import './drawingCoverage.css';
+import {chooseCounterPackage,counterPending} from './electricalCounterHandoff.mjs';
 import React,{useEffect,useRef,useState} from 'react';
 import {buildEstimatePackage,includeEstimateReports,inspectDrawing,MAX_BASIS_BYTES,MAX_BASIS_FILES} from './estimatePackage.mjs';
 import {exportDraftProposalPdf,exportApprovedProposalPdf,exportInternalEstimateAuditPdf} from './proposalPdf.mjs';
@@ -18,8 +21,8 @@ function downloadBlob(blob,name){
  const url=URL.createObjectURL(blob),link=document.createElement('a');
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty}){
- const dialog=useRef(null),{user}=useUser();
+export default function EstimatePackageDialog({assemblyTools,catalogue,workspaceActions,client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest,pageView=false,onCountPreview,workspaceRef,workspaceTools,resume,readPosition,reopenCoverage=false,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,workspaceNavigation,modern=true}){
+ const dialog=useRef(null),coverageActions=useRef(null),{user}=useUser();
  async function getGeneratedBy(db){
   if(!user?.id)throw Error('Sign in before generating a drawing PDF.');
   const name=value=>typeof value==='string'&&value.trim()&&!value.includes('@')&&value.trim()!==user.id?value.trim():null;
@@ -29,17 +32,53 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   const {data}=await connection.from('user_permissions').select('display_name').eq('clerk_user_id',user.id).maybeSingle();
   return name(data?.display_name)||name(user.username)||'HQ user ('+user.id.slice(-8)+')';
  }
- const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false);
+ const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false),[activePosition,setActivePosition]=useState(null);
+ const triedRestore=useRef(false);
  const [drawings,setDrawings]=useState([]),[jobs,setJobs]=useState(null),[job,setJob]=useState(defaultJob||''),[docs,setDocs]=useState([]),[doc,setDoc]=useState('');
- const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[history,setHistory]=useState([]);
+ const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[history,setHistory]=useState(null);
+ const [counterPrompt,setCounterPrompt]=useState(false),[preferCount,setPreferCount]=useState(false),[historyError,setHistoryError]=useState('');
+ const handledCounter=useRef(null);
  const estimateId=estimate.estimate_id,saveRevision=estimate.revision,version=estimate.estimates?.version_number||1;
+ function openCoverage(entry,count,position=readPosition?.()||resume){
+  setActivePosition(position?.packageId===entry.id?position:null);
+  setPreferCount(count);setCoverage(entry);
+ }
+ useEffect(()=>{
+  if(!reopenCoverage||!history||coverage||triedRestore.current||counterPending(counterRequest))return;
+  triedRestore.current=true;
+  const entry=history.find(candidate=>candidate.id===resume?.packageId&&candidate.files?.some(file=>file.sheets?.length));
+  if(entry)openCoverage(entry,false,resume);
+ },[reopenCoverage,history,coverage,counterRequest,resume]);
+ useEffect(()=>{
+  if(!counterPending(counterRequest)||coverage||handledCounter.current===counterRequest.id)return;
+  if(!canCreate||approved){
+   handledCounter.current=counterRequest.id;counterRequest.reply('fallback','This estimate’s drawings are read-only.');return;
+  }
+  if(busy){
+   handledCounter.current=counterRequest.id;counterRequest.reply('fallback','Wait for the open package operation on Drawings, then try Count again.');return;
+  }
+  if(historyError&&history===null){
+   handledCounter.current=counterRequest.id;counterRequest.reply('fallback','Could not load the saved packages. Check the Drawings page.');return;
+  }
+  if(history===null)return;
+  handledCounter.current=counterRequest.id;
+  const available=history.filter(entry=>entry.files?.some(file=>file.sheets?.length));
+  const savedPosition=readPosition?.()||resume;
+  const entry=available.find(candidate=>candidate.id===savedPosition?.packageId)||chooseCounterPackage(history);
+  if(entry){
+   openCoverage(entry,true,savedPosition);return;
+  }
+  const message=available.length?'Choose Open drawings on the package you want.':'No saved drawing package. Add and save a PDF in Estimate Packages first.';
+  setCounterPrompt(available.length>0);setStatus(message);counterRequest.reply('selection',message);
+ },[counterRequest,history,historyError,coverage,busy,canCreate,approved,resume]);
+
  const drawingsOnly=!includeEstimateReports(estimate.document,!!approved);
  const confirm=(row,i,field,value)=>setDrawings(ds=>ds.map((d,n)=>n!==row?d:{...d,sheets:d.sheets.map((s,j)=>j===i?{...s,[field]:value}:s)}));
  async function refresh(db){setHistory(take(await db.from('estimate_packages').select('id,estimate_version,save_revision,package_date,completed_at,files').eq('estimate_id',estimateId).order('completed_at',{ascending:false}).limit(30)));}
  useEffect(()=>{
-  const node=dialog.current;node.showModal();
-  client().then(refresh).catch(e=>setError(errorText(e)));
-  return()=>{if(node.open)node.close();};
+  const node=dialog.current;if(node)node.showModal();
+  client().then(refresh).catch(e=>{setHistoryError(errorText(e));setError(errorText(e));});
+  return()=>{if(node?.open)node.close();};
  },[]);
  useEffect(()=>{
   setDocs([]);setDoc('');
@@ -94,8 +133,8 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    for(const kind of ['internal','customer'])take(await bucket.upload(path+kind+'.zip',result[kind],{contentType:'application/zip',upsert:false}));
    assertCurrent();
    take(await db.rpc('finalize_estimate_package',{p_id:id}));
-   setDrawings([]);setStatus(drawingsOnly?'Drawings saved. Open drawing coverage below to start counting.':'Package saved. Choose which ZIP to download below.');
-   try{await refresh(db);}catch{setStatus('Package saved. Reopen this dialog to refresh package history.');}
+   setDrawings([]);setStatus(drawingsOnly?'Drawings saved. Open drawings below to start counting.':'Package saved. Choose which ZIP to download below.');
+   try{await refresh(db);}catch{setStatus('Package saved. Reopen the packages view to refresh package history.');}
   });
  }
  async function download(entry,kind){
@@ -105,13 +144,34 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    setStatus('');
   });
  }
+ useImperativeHandle(workspaceRef,()=>({
+  refreshBlocker(){
+   if(busy)return 'Wait for the package operation to finish.';
+   if(drawings.length)return 'Save the uploaded drawings for takeoff or remove them first.';
+   return coverageActions.current?.refreshBlocker?.()||'';
+  },
+  beforeRefresh(){coverageActions.current?.beforeRefresh?.();},
+  async saveWorkspace(){
+   if(busy)throw Error('Wait for the package operation to finish.');
+   if(drawings.length)throw Error('Use Save drawings for takeoff to save the uploaded PDFs.');
+   return coverageActions.current?coverageActions.current.saveWorkspace():'No open drawing marks to save.';
+  }
+ }));
  function close(){
-  if(busy)return;
-  if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
+  if(busy||pageView)return;
+  const blocker=coverageActions.current?.refreshBlocker();
+  if(blocker?.startsWith('Wait'))return;
+  if(!(coverageDirty||blocker)||window.confirm('Close without saving drawing marks or finishing the current action?')){onRememberPosition?.(null);onClose();}
  }
- return <dialog ref={dialog} className={coverage?'estimate-coverage-dialog':undefined} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  {coverage?<EstimateDrawingCoverage key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>setCoverage(null)} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved}/>:<>
-  <h2 id="estimate-package-title">Estimate packages</h2>
+ const Container=pageView?'div':'dialog',LibraryContent=pageView?'div':React.Fragment;
+ const dialogProps=pageView?{}:{ref:dialog,'aria-labelledby':'estimate-package-title',onCancel:e=>{e.preventDefault();close();},style:{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}};
+ return <Container {...dialogProps} className={pageView?(coverage?'drawings-sheet-page':'drawings-library-page'):(coverage?'estimate-coverage-dialog':'')}>
+  {coverage?<EstimateDrawingCoverage pageView={pageView} modern={modern} workspaceNavigation={workspaceNavigation} catalogue={catalogue} workspaceActions={workspaceActions} assemblyTools={assemblyTools} actorId={user?.id} key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;onRememberPosition?.(null);setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} onCountPreview={onCountPreview} workspaceRef={coverageActions} workspaceTools={workspaceTools} selectedSharedItemId={selectedSharedItemId} selectedSharedItemToken={selectedSharedItemToken} onSelectSharedItem={onSelectSharedItem} resume={activePosition} onRememberPosition={onRememberPosition} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount&&!counterRequest?.workItemId?null:counterRequest}/>:<>
+  {!pageView&&<h2 id="estimate-package-title">{modern?'Drawings':'Estimate packages'}</h2>}
+  {modern?<EstimatorRibbon workspaceNavigation={workspaceNavigation} actorId={user?.id} catalogue={catalogue}
+   tabs={[{id:'files',label:'Files',content:workspaceTools}]} actions={workspaceFavoriteCommands(workspaceActions,'Counter')}/>
+   :<>{workspaceNavigation&&<div className="estimator-workspace-navigation">{workspaceNavigation}</div>}{workspaceTools}</>}
+  <LibraryContent {...(pageView?{className:'drawings-library-content'}:{})}>
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>
    <legend>Add drawings</legend>
@@ -137,13 +197,14 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   {status&&<p role="status">{status}</p>}{error&&<p role="alert">{error}</p>}
   <h3>Saved packages</h3>
   <p>Customer estimate packages contain only the proposal and stamped drawings. Drawings-only packages have no proposal or audit. Check drawings for internal markups before sharing.</p>
-  {history.length?history.map(entry=><div key={entry.id}>
+  {history?.length?history.map(entry=><div key={entry.id}>
    <p>{entry.files[0]?.drawingsOnly?'Drawings only · ':''}{new Date(entry.completed_at).toLocaleString()} · Version {entry.estimate_version} · Saved state {entry.save_revision} · {entry.files.length} drawing {entry.files.length===1?'file':'files'}</p>
    <button type="button" disabled={busy} onClick={()=>download(entry,'customer')}>{entry.files[0]?.drawingsOnly?'Download stamped drawings ZIP':'Download customer ZIP'}</button>
    <button type="button" disabled={busy} onClick={()=>download(entry,'internal')}>Download internal ZIP</button>
-   <button type="button" disabled={busy} onClick={()=>setCoverage(entry)}>Open drawing coverage</button>
-  </div>):<p>No saved packages for this estimate version.</p>}
+   <button type="button" disabled={busy} onClick={()=>{openCoverage(entry,counterPrompt);setCounterPrompt(false);setStatus('');}}>Open drawings</button>
+  </div>):!history&&pageView?<p role="status">{historyError?'Saved packages unavailable.':'Loading saved packages…'}</p>:<p>No saved packages for this estimate version.</p>}
+  </LibraryContent>
   </>}
-  {!coverage&&<p><button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button></p>}
- </dialog>;
+  {!pageView&&!coverage&&<p><button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button></p>}
+ </Container>;
 }

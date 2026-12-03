@@ -20,7 +20,7 @@ export default function ResourceRunPicker({line,drawingCounts,itemNames,locked,o
    <option value="">Choose a saved run</option>
    {runs.map(row=><option key={row.id} value={row.id}>R{row.number} · {row.feet} LF · {itemNames.get(row.item)||'Other work item'} · {row.location}</option>)}
   </select></label>
-  {!runs.length&&<small>Save a linear run in Drawing Coverage first.</small>}
+  {!runs.length&&<small>Save a linear run in Drawings first.</small>}
   {run&&<div>
    <div className="estimate-field-help-row">
     <label>Lengths per run <input inputMode="decimal" size="6" value={multiplier} disabled={locked} onChange={e=>setFactor(e.target.value)}/></label>

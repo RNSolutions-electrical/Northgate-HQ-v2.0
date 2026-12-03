@@ -1,3 +1,5 @@
+import {isEstimatorWindow} from '../../modules/estimates/app/estimatorApp.mjs';
+import '../../modules/estimates/app/estimator-app.css';
 import { WorkspaceLoading } from '../ui/WorkspaceLoading.jsx';
 import { UserButton, useClerk, useAuth } from '@clerk/clerk-react';
 import { Bell, MessageSquarePlus } from 'lucide-react';
@@ -82,6 +84,12 @@ export function AppLayout() {
     );
   }
 
+  if(permissions.canEstimate&&isEstimatorWindow(import.meta.env.VITE_APP_ENV,location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches,import.meta.env.VITE_ELECTRICAL_BETA)){
+    const directory=/^\/estimates\/?$/.test(location.pathname);
+    return <main>{directory&&<header className="est-app-head"><strong>Northgate Estimator</strong><small>{import.meta.env.VITE_APP_ENV==='staging'?'STAGING · Test data only':'Production · Live estimate data'}</small></header>}
+      <div className="est-app-content"><Outlet context={{setInventoryReviewCount,setJobsNavState,setEstimatesNavVisible,setDocumentsNavCounts}} /></div>
+      {!directory&&<footer className="est-app-footer">{import.meta.env.VITE_APP_ENV==='staging'?'STAGING · Test data only':'Production · Live estimate data'}</footer>}</main>;
+  }
   const modules = permittedModules(permissions);
   const activeKey = modules.find((module) =>
     location.pathname.startsWith(module.path),

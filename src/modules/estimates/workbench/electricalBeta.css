@@ -1,0 +1,12 @@
+.eb-shell {background:#f9fafc;border:1px solid #b9c7d9;border-radius:12px;padding:18px;color:#172943;font:inherit;min-height:60vh}
+.eb-shell h2,.eb-shell h3,.eb-shell h4 {margin:.35em 0}.eb-shell p{margin:.45em 0 .65em}
+.eb-header,.eb-row,.eb-nav{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.eb-header{justify-content:space-between}.eb-header small{font-weight:700;letter-spacing:.08em;color:#285d80}
+.eb-nav{padding:12px 0;border-bottom:1px solid #cbd5e1;margin-bottom:14px}
+.eb-shell button,.eb-shell input,.eb-shell select{font:inherit;border:1px solid #a9b6c8;border-radius:6px;background:white;color:#172943;padding:6px 9px}
+.eb-shell button{cursor:pointer}.eb-shell button[aria-pressed=true]{background:#174c78;color:white;border-color:#174c78}.eb-shell button:disabled{opacity:.5;cursor:not-allowed}
+.eb-shell label{display:grid;gap:4px;font-size:.85rem;font-weight:600;min-width:0}.eb-shell label:has(input[type=checkbox]){display:flex;align-items:center}.eb-shell input:not([type=checkbox]),.eb-shell select{width:100%;box-sizing:border-box;min-width:65px}
+.eb-grid{display:grid;grid-template-columns:minmax(220px, .7fr) minmax(0, 2.3fr);gap:16px}.eb-grid>aside,.eb-box,.eb-drawing{border:1px solid #d4dde9;background:#fff;border-radius:8px;padding:12px}.eb-box,.eb-drawing{margin:9px 0}
+.eb-items,.eb-catalog{padding-left:0;list-style:none;margin:.5em 0}.eb-items li,.eb-catalog li{margin:4px 0}.eb-catalog{max-height:190px;overflow:auto}.eb-table{overflow:auto;margin-top:12px}.eb-table table{border-collapse:collapse;min-width:920px}.eb-table td,.eb-table th{padding:6px;border-bottom:1px solid #d4dde9;text-align:left}.eb-table td:first-child{min-width:200px}
+.eb-group{border:1px solid #a9b6c8;border-radius:6px;margin:6px 0;padding:6px}.eb-group .eb-group{margin-inline-start:7px}.eb-group summary{font-weight:650;cursor:pointer}.eb-items li{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.eb-sheet-scroll{overflow:auto;max-height:550px}.eb-sheet{position:relative;width:max-content}.eb-sheet canvas{display:block;max-width:none}.eb-sheet svg{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+@media(max-width:850px){.eb-grid{grid-template-columns:1fr}}

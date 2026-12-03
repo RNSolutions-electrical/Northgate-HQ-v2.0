@@ -42,6 +42,7 @@ export function replaceNewWorkDraft(document,draftId,replacement,openDraft){
   blankQuotes:structuredClone(target.blankQuotes||[])};
  // An omitted unit on the incoming recipe means EA, not the draft's old LF basis.
  if(target.workQuantityUnit!=='LF')delete item.workQuantityUnit;
+ if(source.betaMaterialSync)item.betaMaterialSync=structuredClone(source.betaMaterialSync);
  if(!target.recipeProvenance)delete item.recipeProvenance;
  return {entryId,isNew:true,item};
 }
