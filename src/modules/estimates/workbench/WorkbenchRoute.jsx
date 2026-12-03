@@ -1,3 +1,6 @@
+import EstimatorRibbon,{workspaceFavoriteCommands} from './EstimatorRibbon.jsx';
+import DrawingAssemblyActions from './DrawingAssemblyActions.jsx';
+import {applyDrawingAssembly} from './drawingAssemblyDraft.mjs';
 import {useWorkItemSelection} from '../app/useWorkItemSelection.js';
 import {drawingPositionKey,readDrawingPosition,recordDrawingPosition} from '../app/drawingPosition.mjs';
 import WorkspaceActions,{useWorkspaceActions} from '../app/WorkspaceActions.jsx';
@@ -680,7 +683,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
     requireBeta();
     const latest=await readSharedEstimate(db,target);requireBeta();
     if(latest.estimates?.status!=='draft'||latest.document?.blankSlateVersion!==1)throw Error('This estimate is no longer editable.');
-    const next=change.betaRun?saveSharedWorkMaterials(latest.document,change):saveSharedWorkName(latest.document,change);
+    const next=change.assembly?applyDrawingAssembly(latest.document,change):change.betaRun?saveSharedWorkMaterials(latest.document,change):saveSharedWorkName(latest.document,change);
     if(next===latest.document){acceptSharedEstimate(latest);return change.id;}
     const {data,error}=await db.rpc('save_estimate_workbench',{p_estimate_id:target,p_division:'Electrical',p_document:next,p_expected_revision:latest.revision,p_catalogue_updates:[]});
     if(error?.code==='40001')continue;
@@ -692,10 +695,46 @@ export default function WorkbenchRoute({libraryOnly=false}){
    }
    throw Error('The estimate is changing in another window. Try again in a moment.');
   };
+  const canUseDrawingAssemblies=betaAvailable&&permissions.canEstimate&&!personalMode&&!officialPending&&!officialApproved&&!!canSyncShared;
+  const loadDrawingAssemblies=async()=>{
+   requireBeta();const db=await recipeSessionClient();requireBeta();
+   const rows=await loadAssemblyLibrary(db,division);requireBeta();return rows;
+  };
+  const useDrawingAssembly=async(assembly,targetId)=>{
+   if(!canUseDrawingAssemblies)throw Error('Open an editable Electrical estimate before using an assembly.');
+   const id=targetId||crypto.randomUUID();
+   return publishSharedWork({id,assembly,targetId,newId:id});
+  };
+  const assemblyTools=canUseDrawingAssemblies?{document,loadAssemblies:loadDrawingAssemblies,recipeClient:recipeSessionClient,recipeDivision:division,onUse:useDrawingAssembly}:undefined;
   const estimateTools=betaAvailable&&<WorkspaceActions role="Estimate" actions={workspaceActions}/>;
   const counterTools=betaAvailable&&<WorkspaceActions role="Counter" actions={workspaceActions}/>;
   const betaTools=betaAvailable&&<WorkspaceActions role="Beta" actions={workspaceActions}/>;
-  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} workspaceRef={betaActionsRef} workspaceTools={betaTools} selectedSharedItemId={linkedSelection.forRole('Beta')?.id} selectedSharedItemToken={linkedSelection.forRole('Beta')?.token} onSelectSharedItem={id=>linkedSelection.select('Beta',id)} sharedItems={sharedItems} publishSharedWork={canSyncShared?publishSharedWork:undefined} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):(options)=>{openCounter({...makeCounterRequest(),workItemId:options?.workItemId,reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(inApp?estimatorWindowPath(location,'estimate'):betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
+  const selectedAssemblyItem=sharedItems.find(i=>i.id===linkedSelection.current?.id);
+  const assemblyItem=selectedAssemblyItem&&(document.blankWorkDrafts||[]).find(d=>d.isNew&&d.item?.id===selectedAssemblyItem.id)?.item
+    ||document.entries?.flatMap(entry=>entry.items).find(item=>item.id===selectedAssemblyItem?.id);
+  const useEstimateAssembly=async(assembly,targetId)=>{
+   if(dirty.current||saving.current)throw Error('Save your open estimate edits before applying an assembly.');
+   const id=await useDrawingAssembly(assembly,targetId);linkedSelection.select('Estimate',id);
+  };
+  const openLibrary=()=>navigate('/estimates/assemblies');
+  const packageAction={id:'packages',label:'Open estimate packages',onClick:()=>setPackageKey(selected.estimate_id)};
+  const createItemAction={id:'new-work',label:'Add work item',disabled:!permissions.canEstimate||officialPending||officialApproved,onClick:()=>drawingEditorRef.current?.openNewWork()};
+  const estimateRibbon=betaAvailable&&<div className="estimator-workspace-ribbon"><EstimatorRibbon actorId={permissions.userId} catalogue={catalogue}
+    actions={[...workspaceFavoriteCommands(workspaceActions,'Estimate'),packageAction,createItemAction]}
+    tabs={[
+     {id:'files',label:'Files',content:<>{estimateTools}<button type="button" onClick={packageAction.onClick}>{packageAction.label}</button></>},
+     {id:'tools',label:'Tools',content:<button type="button" disabled={createItemAction.disabled} onClick={createItemAction.onClick}>{createItemAction.label}</button>},
+     {id:'assemblies',label:'Assemblies',content:assemblyTools?<DrawingAssemblyActions key={assemblyItem?.id||'none'} item={assemblyItem} document={document}
+      loadAssemblies={loadDrawingAssemblies} recipeClient={recipeSessionClient} recipeDivision={division}
+      onUse={assembly=>useEstimateAssembly(assembly,selectedAssemblyItem?.draft?assemblyItem?.id:null)}
+      onUseAsNew={selectedAssemblyItem?.draft?assembly=>useEstimateAssembly(assembly,null):undefined}
+      useLabel={selectedAssemblyItem?.draft?'Add to selected work draft':'Use as a new work draft'}/>:<button type="button" onClick={openLibrary}>Open assembly library</button>}
+    ]}/></div>;
+  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} loadAssemblies={assemblyTools?.loadAssemblies} recipeClient={assemblyTools?.recipeClient} recipeDivision={division} assemblyDocument={document} workspaceRef={betaActionsRef} workspaceTools={betaTools}
+   onUseAssemblyAsNew={assemblyTools?(assembly)=>useDrawingAssembly(assembly,null):undefined}
+   renderWorkspaceTools={({assemblies,tools,onUseMaterial,itemLabel})=><EstimatorRibbon actorId={permissions.userId} catalogue={catalogue} onUseMaterial={onUseMaterial} itemLabel={itemLabel} actions={workspaceFavoriteCommands(workspaceActions,'Beta')}
+    tabs={[{id:'files',label:'Files',content:betaTools},{id:'tools',label:'Tools',content:tools},...(assemblies?[{id:'assemblies',label:'Assemblies',content:assemblies}]:[])]}/>}
+   selectedSharedItemId={linkedSelection.forRole('Beta')?.id} selectedSharedItemToken={linkedSelection.forRole('Beta')?.token} onSelectSharedItem={id=>linkedSelection.select('Beta',id)} sharedItems={sharedItems} publishSharedWork={canSyncShared?publishSharedWork:undefined} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):(options)=>{openCounter({...makeCounterRequest(),workItemId:options?.workItemId,reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(inApp?estimatorWindowPath(location,'estimate'):betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
   const counterPreview=inApp&&betaAvailable&&selectedBetaKey&&<CounterPreview key={'counter-preview:'+selectedBetaKey} storageKey={selectedBetaKey}/>;
   if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack" aria-label="Electrical Beta separate tab">
    {error&&<p role="alert">{error}</p>}
@@ -708,12 +747,12 @@ export default function WorkbenchRoute({libraryOnly=false}){
    {!betaAvailable?<p>Counter workspace access is unavailable.</p>:!deskReady?<p>{navigator.locks?'Waiting for the existing Counter window to close.':'This browser cannot coordinate a dedicated Counter window. Try Edge or Chrome.'}</p>:<>
     <p>Use a saved drawing package and choose the work item you’re counting. Counts in the other windows are a preview, not changes to pricing.</p>
     <button className="secondary-button" type="button" onClick={()=>openCounter({...makeCounterRequest(),reply:()=>{}})}>Open drawing counter</button>
-    {packageKey===selected.estimate_id&&<EstimatePackageDialog desk workspaceRef={counterActionsRef} workspaceTools={counterTools} selectedSharedItemId={linkedSelection.forRole('Counter')?.id} selectedSharedItemToken={linkedSelection.forRole('Counter')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Counter',id):undefined} resume={counterResume} readPosition={getCounterPosition} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&!officialApproved} onClose={()=>{setReopenInlineCoverage(false);setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCreateWorkItem={canSyncShared?(name)=>publishSharedWork({name,id:crypto.randomUUID()}):undefined} onCoverageSaved={()=>{setCoverageRefresh(n=>n+1);sharedBus.current?.postMessage('coverage saved');}} onCountPreview={sendDrawingPreview}/>}
+    {packageKey===selected.estimate_id&&<EstimatePackageDialog catalogue={catalogue} workspaceActions={workspaceActions} assemblyTools={assemblyTools} desk workspaceRef={counterActionsRef} workspaceTools={counterTools} selectedSharedItemId={linkedSelection.forRole('Counter')?.id} selectedSharedItemToken={linkedSelection.forRole('Counter')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Counter',id):undefined} resume={counterResume} readPosition={getCounterPosition} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&!officialApproved} onClose={()=>{setReopenInlineCoverage(false);setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCreateWorkItem={canSyncShared?(name)=>publishSharedWork({name,id:crypto.randomUUID()}):undefined} onCoverageSaved={()=>{setCoverageRefresh(n=>n+1);sharedBus.current?.postMessage('coverage saved');}} onCountPreview={sendDrawingPreview}/>}
    </>}
   </section>;
   return <section className="workspace-stack">
    {error&&<p role="alert">{error}</p>}
-   {estimateTools}
+   {estimateRibbon}
    {betaAvailable&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
     <button type="button" className="secondary-button" aria-expanded={betaKey===selectedBetaKey} onClick={()=>setBetaKey(v=>v===selectedBetaKey?null:selectedBetaKey)}>Electrical Beta</button>
     {!inApp&&globalThis.navigator?.locks&&<a className="secondary-button" href={betaPopoutHref} target="_blank" rel="noopener noreferrer" onClick={()=>setBetaKey(null)}>Open Beta in new tab</a>}
@@ -729,7 +768,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
    {!personalMode&&permissions.canEstimate&&<PersonalEstimateSubmission key={'submission:'+selected.estimate_id} routeKey={location.key} locked={officialPending||officialApproved} lockedLabel={officialApproved?'Approved estimate':'Submitted for review'} lockedMessage={officialApproved?'Approved snapshot retained in Estimates. Linking to a destination is optional.':'This saved estimate is locked while awaiting a review decision.'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitOfficial}/>}
    {!personalMode&&document.blankSlateVersion!==1&&<div><button type="button" aria-haspopup="dialog" className="secondary-button" onClick={()=>setPackageKey(selected.estimate_id)}>Estimate Packages</button></div>}
-   {!personalMode&&packageKey===selected.estimate_id&&<EstimatePackageDialog key={scope+':'+selected.estimate_id} workspaceRef={counterActionsRef} workspaceTools={counterTools} selectedSharedItemId={linkedSelection.forRole('Counter')?.id} selectedSharedItemToken={linkedSelection.forRole('Counter')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Counter',id):undefined} resume={counterResume} readPosition={getCounterPosition} reopenCoverage={reopenInlineCoverage} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} defaultJob={associatedJob?.id} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} onClose={()=>{setReopenInlineCoverage(false);setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest?.storageKey===selectedBetaKey?counterRequest:null} assertCurrent={assertPackageCurrent} estimateDirty={estimateDirty} onCoverageSaved={()=>setCoverageRefresh(n=>n+1)} onCreateWorkItem={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(name,allowDirtySave)=>{
+   {!personalMode&&packageKey===selected.estimate_id&&<EstimatePackageDialog catalogue={catalogue} workspaceActions={workspaceActions} assemblyTools={assemblyTools} key={scope+':'+selected.estimate_id} workspaceRef={counterActionsRef} workspaceTools={counterTools} selectedSharedItemId={linkedSelection.forRole('Counter')?.id} selectedSharedItemToken={linkedSelection.forRole('Counter')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Counter',id):undefined} resume={counterResume} readPosition={getCounterPosition} reopenCoverage={reopenInlineCoverage} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} defaultJob={associatedJob?.id} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} onClose={()=>{setReopenInlineCoverage(false);setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest?.storageKey===selectedBetaKey?counterRequest:null} assertCurrent={assertPackageCurrent} estimateDirty={estimateDirty} onCoverageSaved={()=>setCoverageRefresh(n=>n+1)} onCreateWorkItem={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(name,allowDirtySave)=>{
     const id=crypto.randomUUID();
     if(canSyncShared&&!allowDirtySave)return publishSharedWork({name,id});
     await saveDrawingEstimateChange(document=>createDrawingWorkDraft(document,name,id),allowDirtySave);

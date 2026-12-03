@@ -159,6 +159,7 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
    if(serialized===baseline.current)return 'Already saved.';
    await persistDraft();return 'Draft saved.';
   },
+  openNewWork(){if(!locked&&!editing)addWork();},
   async saveChange(transform,allowDirtySave,expectedRevision){
    if(editorRevision.current!==expectedRevision)throw Error('The saved estimate changed since this editor opened. Keep any unsaved work, then reopen the estimate before trying again.');
    if(editing)throw Error('Finish or keep the open work item in the estimate before making this drawing change. Your edits are still there.');

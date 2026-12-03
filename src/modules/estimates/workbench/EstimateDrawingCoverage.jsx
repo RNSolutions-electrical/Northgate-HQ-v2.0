@@ -1,4 +1,6 @@
-import DrawingCoverageRibbon,{useDrawingCoveragePreferences} from './DrawingCoverageRibbon.jsx';
+import DrawingAssemblyActions from './DrawingAssemblyActions.jsx';
+import {useDrawingCoveragePreferences} from './DrawingCoverageRibbon.jsx';
+import EstimatorRibbon,{workspaceFavoriteCommands} from './EstimatorRibbon.jsx';
 import {finishTracePoints,traceAnnotations,traceMeasurement,workItemCounterIds} from './drawingTraceTools.mjs';
 import {drawingStartPage} from '../app/drawingPosition.mjs';
 import {drawingCountPreview} from '../app/estimatorApp.mjs';
@@ -57,7 +59,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({actorId,client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem}){
+export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspaceActions,actorId,client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem}){
  const [preferences,setPreferences]=useDrawingCoveragePreferences(actorId);
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
@@ -77,6 +79,7 @@ export default function EstimateDrawingCoverage({actorId,client,entry,estimate,g
  const pickedRun=marks.find(m=>m.kind==='linear'&&m.id===runId);
  const runChoice=lengthSource?runs.find(row=>row.id===lengthSource):null;
  const [lineMode,setLineMode]=useState('points'),[path,setPath]=useState([]),[known,setKnown]=useState(''),[manual,setManual]=useState(''),[lengthUnit,setLengthUnit]=useState('ft'),[linePattern,setLinePattern]=useState('solid'),[lineWeight,setLineWeight]=useState('medium');
+ const [assemblyOpen,setAssemblyOpen]=useState(false);
  const [traceNotes,setTraceNotes]=useState([]),[annotation,setAnnotation]=useState(null),[armed,setArmed]=useState(''),[wheel,setWheel]=useState(null);
  const [calibrating,setCalibrating]=useState(false),[scales,setScales]=useState({}),[showTotals,setShowTotals]=useState(false);
  const summary=useMemo(()=>takeoffTotals(marks,work,file,page,lengthUnit),[marks,work,file,page,lengthUnit]);
@@ -130,20 +133,20 @@ export default function EstimateDrawingCoverage({actorId,client,entry,estimate,g
  useEffect(()=>{
   if(!selectedSharedItemId||!selectedSharedItemToken||followedSelection.current===selectedSharedItemToken)return;
   const target=work.find(w=>w.id===selectedSharedItemId);
-  if(!target||busy||gesture.current||path.length||annotation||armed||calibrating||working||movingRun||runEdit||groupEdit||selectedIds.length||newOpen)return;
+  if(!target||busy||gesture.current||path.length||assemblyOpen||annotation||armed||calibrating||working||movingRun||runEdit||groupEdit||selectedIds.length||newOpen)return;
   followedSelection.current=selectedSharedItemToken;
   if(item!==target.id){
    setItem(target.id);
    if(mode==='count'&&isLinearWorkItem(target))setMode('pan');
    setStatus('Selected '+target.name+' from another estimator window.');
   }
- },[selectedSharedItemId,selectedSharedItemToken,work,busy,path,annotation,armed,calibrating,working,movingRun,runEdit,groupEdit,selectedIds,newOpen,item,mode]);
+ },[selectedSharedItemId,selectedSharedItemToken,work,busy,path,assemblyOpen,annotation,armed,calibrating,working,movingRun,runEdit,groupEdit,selectedIds,newOpen,item,mode]);
  useEffect(()=>{
   if(!counterPending(counterRequest)||handledCounter.current===counterRequest.id)return;
   const reply=(level,message)=>{handledCounter.current=counterRequest.id;counterRequest.reply(level,message);};
   if(readOnly){reply('fallback','The drawing is open in the estimate tab, but it’s read-only.');return;}
   if(error&&(!dims||revision===null)){reply('fallback','The drawing counter couldn’t load. Check the error in the estimate tab.');return;}
-  if(busy||gesture.current||path.length||annotation||armed||calibrating||working||newOpen||movingRun||runEdit||selectedIds.length||groupEdit){
+  if(busy||gesture.current||path.length||assemblyOpen||annotation||armed||calibrating||working||newOpen||movingRun||runEdit||selectedIds.length||groupEdit){
    reply('fallback','Finish your active drawing action in the estimate tab, then try Count again. Your sheet and marks were left alone.');return;
   }
   if(!dims||revision===null)return;
@@ -174,7 +177,7 @@ export default function EstimateDrawingCoverage({actorId,client,entry,estimate,g
    setStatus('Choose a work item to count'+(onCreateWorkItem?', or explicitly create a draft work item.':'.'));
    reply('selection','Drawing coverage is open on the estimate tab. Select a countable work item before placing counters.');
   }
- },[counterRequest,readOnly,error,dims,revision,busy,path,annotation,armed,calibrating,working,newOpen,movingRun,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem,work]);
+ },[counterRequest,readOnly,error,dims,revision,busy,path,assemblyOpen,annotation,armed,calibrating,working,newOpen,movingRun,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem,work]);
 
  const counts=countsFor(marks,item,file,page);
  const visible=filterSheetMarks(marks,file,page,filter?item:undefined);
@@ -442,7 +445,7 @@ export default function EstimateDrawingCoverage({actorId,client,entry,estimate,g
   const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:history.marks}));
   setRevision(v);setSavedMarks(history.marks);onSaved?.();
  }
- const unfinished=()=>gesture.current||path.length>0||armed||annotation||calibrating||working||movingRun||runEdit||newName.trim()||(manual!==''&&mode==='linear');
+ const unfinished=()=>gesture.current||path.length>0||assemblyOpen||armed||annotation||calibrating||working||movingRun||runEdit||newName.trim()||(manual!==''&&mode==='linear');
  useImperativeHandle(workspaceRef,()=>({
   refreshBlocker(){
    if(busy)return 'Wait for the drawing operation to finish.';
@@ -555,7 +558,7 @@ export default function EstimateDrawingCoverage({actorId,client,entry,estimate,g
   </div>
  </>;
  function changeDrawing(nextFile,nextPage){
-  if((path.length||annotation||armed||calibrating)&&!window.confirm('Switch sheets and discard the unfinished trace?'))return;
+  if((path.length||assemblyOpen||annotation||armed||calibrating)&&!window.confirm('Switch sheets and discard the unfinished trace?'))return;
   setFile(nextFile);setPage(nextPage);if(!groupEdit)clearSelection();leaveRun();
  }
  const navigation=  <div className="coverage-toolbar coverage-group" role="group" aria-label="Drawing navigation">
@@ -566,9 +569,19 @@ export default function EstimateDrawingCoverage({actorId,client,entry,estimate,g
  const keepTools=preferences.keepToolsAbove||(!preferences.showRibbon&&!preferences.rightClickWheel);
  const tabs=[
   {id:'files',label:'Files',content:fileControls},
-  {id:'tools',label:'Tools',content:keepTools?<small>Drawing tools are pinned above the sheet.</small>:toolControls(true)},
-  {id:'view',label:'View',content:viewControls}
+  {id:'tools',label:'Tools',fallback:!keepTools,content:keepTools?<small>Drawing tools are pinned above the sheet.</small>:toolControls(true)},
+  {id:'view',label:'View',content:viewControls},
+  ...(assemblyTools?[{id:'assemblies',label:'Assemblies',content:<DrawingAssemblyActions key={item} item={active}
+   document={assemblyTools.document} recipeClient={assemblyTools.recipeClient} recipeDivision={assemblyTools.recipeDivision} loadAssemblies={assemblyTools.loadAssemblies}
+   onDialogChange={setAssemblyOpen} disabled={!mutable||(!assemblyOpen&&!!unfinished())} useLabel={active?.drawingDraft?'Add to selected work draft':'Use as a new work draft'}
+   onUse={assembly=>copyAssembly(assembly,active?.drawingDraft?active.id:null)}
+   onUseAsNew={active?.drawingDraft?assembly=>copyAssembly(assembly,null):undefined}/>}]:[])
  ];
+ async function copyAssembly(assembly,target){
+  if(!mutable||gesture.current||path.length||annotation||armed||calibrating||working||movingRun||runEdit||newName.trim())throw Error('Finish the current drawing action first.');
+  const id=await assemblyTools.onUse(assembly,target);
+  selectSharedWork(id);setStatus('Assembly copied to a work draft. Drawing marks and estimate totals are unchanged.');
+ }
  function addTraceEvent(kind,point,details={}){
   if(!mutable||mode!=='linear'||calibrating||lineMode!=='points'||!point)return;
   if(kind==='vertical'){setAnnotation({point,kind:'rise',feet:''});setArmed('');return;}
@@ -618,11 +631,12 @@ export default function EstimateDrawingCoverage({actorId,client,entry,estimate,g
    <h2 id="estimate-package-title">Drawing coverage</h2>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
   </div>
-  <DrawingCoverageRibbon preferences={preferences} setPreferences={setPreferences} tabs={tabs} actions={[...modeActions,fitAction,undoAction,redoAction,selectItemAction,totalAction,saveAction]} fallback={<>{fileControls}{viewControls}</>}/>
+  <EstimatorRibbon drawingSettings preferences={preferences} setPreferences={setPreferences} tabs={tabs} catalogue={catalogue}
+   actions={[...modeActions,fitAction,undoAction,redoAction,selectItemAction,totalAction,saveAction,...workspaceFavoriteCommands(workspaceActions,'Counter').filter(a=>a.id!=='save')]}/>
   {navigation}
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Estimate controls">
    <strong>Estimate</strong>
-   <label>Work item <select value={item} onChange={e=>{if((path.length||annotation||armed||calibrating)&&!window.confirm('Change work items and discard the unfinished trace?'))return;selectSharedWork(e.target.value);clearSelection();setGroupEdit('');}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
+   <label>Work item <select value={item} onChange={e=>{if((path.length||assemblyOpen||annotation||armed||calibrating)&&!window.confirm('Change work items and discard the unfinished trace?'))return;selectSharedWork(e.target.value);clearSelection();setGroupEdit('');}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
    {onCreateWorkItem&&<button type="button" disabled={!mutable||!!unfinished()&&!newOpen} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
    {active&&counts.total>0&&<button type="button" disabled={busy||!!unfinished()} onClick={()=>selectItemCounters(item)}>Select all {counts.total} item counters</button>}
    {isLinearWorkItem(active)?<p className="coverage-counts" aria-live="polite">Item total (whole set): {measuredLength||'—'} LF · Carried: {active.qty} LF</p>:<p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>}

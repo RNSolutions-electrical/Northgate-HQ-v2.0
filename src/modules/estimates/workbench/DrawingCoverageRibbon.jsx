@@ -32,8 +32,8 @@ export function useDrawingCoveragePreferences(actorId){
  return [prefs,setPreferences];
 }
 
-export default function DrawingCoverageRibbon({preferences,setPreferences,tabs=[],actions=[],fallback=null,children}){
- const [active,setActive]=useState('tools'),[settingsOpen,setSettingsOpen]=useState(false);
+export default function DrawingCoverageRibbon({preferences,setPreferences,tabs=[],actions=[],fallback=null,children,drawingSettings=true,initialTab='tools'}){
+ const [active,setActive]=useState(initialTab),[settingsOpen,setSettingsOpen]=useState(false);
  const collapsed=preferences.ribbonCollapsed;
  const uid=useId(),panelId=id=>uid+'-panel-'+id;
  const refs=useRef({}),settings=useRef(null),gear=useRef(null);
@@ -58,29 +58,29 @@ export default function DrawingCoverageRibbon({preferences,setPreferences,tabs=[
   return ()=>{doc.removeEventListener('pointerdown',closeOutside);element?.removeEventListener('keydown',closeOnEscape);};
  },[settingsOpen]);
  return <>
-  <section className="coverage-ribbon" aria-label="Drawing Coverage toolbar">
+  <section className="coverage-ribbon" aria-label="Estimator toolbar">
    <div className="coverage-ribbon-top">
-    {preferences.showRibbon&&tabs.length>0&&<div role="tablist" aria-label="Drawing Coverage commands" className="coverage-ribbon-tabs">{tabs.map((tab,index)=><button
+    {preferences.showRibbon&&tabs.length>0&&<div role="tablist" aria-label="Estimator commands" className="coverage-ribbon-tabs">{tabs.map((tab,index)=><button
      key={tab.id} ref={button=>{refs.current[tab.id]=button;}} type="button" role="tab" id={uid+'-'+tab.id}
      aria-controls={panelId(tab.id)} aria-selected={selected?.id===tab.id} tabIndex={selected?.id===tab.id?0:-1}
      onKeyDown={event=>onTabKey(event,index)} onClick={()=>selectTab(tab)}>{tab.label}</button>)}</div>}
-    {preferred.length>0&&<div className="coverage-ribbon-favorites" role="group" aria-label="Favorite drawing controls">{preferred.map(action=><button
+    {preferred.length>0&&<div className="coverage-ribbon-favorites" role="group" aria-label="Favorite estimator controls">{preferred.map(action=><button
      key={action.id} type="button" disabled={action.disabled} aria-pressed={action.pressed} title={action.title} onClick={action.onClick}>{action.label}</button>)}</div>}
     <div className="coverage-ribbon-options">
      {preferences.showRibbon&&tabs.length>0&&<button type="button" aria-controls={panelId(selected.id)} aria-expanded={!collapsed} onClick={()=>setOption('ribbonCollapsed',!collapsed)}>{collapsed?'Expand ribbon':'Collapse ribbon'}</button>}
      <div className="coverage-ribbon-settings" ref={settings}>
       <button type="button" ref={gear} aria-expanded={settingsOpen} aria-controls={uid+'-settings'} onClick={()=>setSettingsOpen(value=>!value)}>Settings</button>
-      {settingsOpen&&<div className="coverage-ribbon-popover" id={uid+'-settings'} role="group" aria-label="Drawing Coverage settings">
+      {settingsOpen&&<div className="coverage-ribbon-popover" id={uid+'-settings'} role="group" aria-label="Estimator toolbar settings">
        <fieldset><legend>Layout</legend>
         <label><input type="checkbox" checked={preferences.showRibbon} onChange={event=>setOption('showRibbon',event.target.checked)}/> Use tabbed ribbon</label>
-        <label><input type="checkbox" checked={preferences.rightClickWheel} onChange={event=>setOption('rightClickWheel',event.target.checked)}/> Enable right-click wheel</label>
-        <label><input type="checkbox" checked={preferences.keepToolsAbove} onChange={event=>setOption('keepToolsAbove',event.target.checked)}/> Keep drawing tools above the sheet</label>
+        {drawingSettings&&<><label><input type="checkbox" checked={preferences.rightClickWheel} onChange={event=>setOption('rightClickWheel',event.target.checked)}/> Enable right-click wheel</label>
+        <label><input type="checkbox" checked={preferences.keepToolsAbove} onChange={event=>setOption('keepToolsAbove',event.target.checked)}/> Keep drawing tools above the sheet</label></>}
        </fieldset>
-       <fieldset><legend>New mark defaults</legend>
+       {drawingSettings&&<fieldset><legend>New mark defaults</legend>
         <label>Color <select value={preferences.defaultColor} onChange={event=>setOption('defaultColor',event.target.value)}>{COVERAGE_COLORS.map((color,index)=><option key={color} value={color}>{colorNames[index]}</option>)}</select></label>
         <label>Counter shape <select value={preferences.defaultCounterShape} onChange={event=>setOption('defaultCounterShape',event.target.value)}>{COUNTER_SHAPES.map(shape=><option key={shape}>{shape}</option>)}</select></label>
         <label>Counter size <select value={preferences.defaultCounterSize} onChange={event=>setOption('defaultCounterSize',event.target.value)}>{Object.keys(COUNTER_SIZES).map(size=><option key={size}>{size}</option>)}</select></label>
-       </fieldset>
+       </fieldset>}
        {actions.length>0&&<fieldset><legend>Quick-access favorites</legend>
         {actions.map(action=><label key={action.id}><input type="checkbox" checked={preferences.favorites.includes(action.id)} onChange={()=>toggleFavorite(action.id)}/> {action.label}</label>)}
        </fieldset>}

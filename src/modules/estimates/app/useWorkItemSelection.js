@@ -19,6 +19,7 @@ export function useWorkItemSelection(key){
  },[storageKey]);
  const selection=storageKey&&current?.storageKey===storageKey?current.selection:null;
  return {
+  current:selection,
   forRole:role=>selectionForRole(selection,role,windowId.current),
   select(role,id){
    if(!storageKey||latestKey.current!==storageKey)return;

@@ -19,3 +19,9 @@
 .coverage-ribbon-panel>.coverage-toolbar+.coverage-toolbar{margin-block-start:.28rem}
 @media(max-width:540px){.coverage-ribbon-options{margin-inline-start:0}.coverage-ribbon-favorites{border-inline-start:0;padding-inline-start:0}.coverage-ribbon-settings{position:static}.coverage-ribbon{position:relative}.coverage-ribbon-popover{inset-inline-end:.25rem;inset-block-start:100%}}
 .coverage-ribbon-popover select{max-width:100%;width:auto;margin-inline-start:auto;padding:.15rem .3rem;font-size:inherit}
+.estimator-workspace-ribbon{margin-block:.25rem .45rem;min-width:0}
+.estimator-classic-tools{display:flex;flex-wrap:wrap;align-items:flex-start;gap:.3rem .65rem}
+.estimator-classic-tools>details{min-width:0;max-width:100%}
+.estimator-classic-tools>details[open]{flex-basis:100%}
+.estimator-classic-tools summary{cursor:pointer;font-weight:600}
+.estimator-classic-tools .coverage-toolbar{margin-block:.2rem}

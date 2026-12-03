@@ -1,0 +1,39 @@
+import React,{useState} from 'react';
+import DrawingCoverageRibbon,{useDrawingCoveragePreferences} from './DrawingCoverageRibbon.jsx';
+import EstimatorMaterialCatalogue from './EstimatorMaterialCatalogue.jsx';
+
+export function workspaceFavoriteCommands(workspace,role){
+ if(!workspace?.run)return [];
+ return [
+  ['save','Save','save',false],['save-all','Save All','save',true],
+  ['refresh','Refresh','refresh',false],['refresh-all','Refresh All','refresh',true]
+ ].map(([id,label,operation,all])=>({id,label,disabled:workspace.state.busy,onClick:()=>workspace.run(role,operation,all)}));
+}
+
+export default function EstimatorRibbon({actorId,preferences:sharedPreferences,setPreferences:setSharedPreferences,
+ drawingSettings=false,tabs=[],actions=[],catalogue,onUseMaterial,itemLabel,children}){
+ const [localPreferences,setLocalPreferences]=useDrawingCoveragePreferences(sharedPreferences?null:actorId);
+ const preferences=sharedPreferences||localPreferences,setPreferences=setSharedPreferences||setLocalPreferences;
+ const [catalogueView,setCatalogueView]=useState(null);
+ const catalogueActions=Array.isArray(catalogue)?[
+  {id:'standard-catalogue',label:'Standard Catalog',onClick:()=>setCatalogueView('standard')},
+  {id:'full-catalogue',label:'Full Catalog',onClick:()=>setCatalogueView('full')}
+ ]:[];
+ const catalogPanel=catalogueActions.length?<div className="coverage-toolbar" role="group" aria-label="Material catalog options">
+  {catalogueActions.map(action=><button key={action.id} type="button" onClick={action.onClick}>{action.label}</button>)}
+ </div>:null;
+ const catalogTab= catalogPanel?{id:'catalog',label:'Catalog',content:catalogPanel}:null;
+ // Same tab order in every surface, with unsupported tabs absent.
+ const order=['files','tools','catalog','assemblies','view'];
+ const available=[...tabs,...(catalogTab?[catalogTab]:[])].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
+ const fallback=<div className="estimator-classic-tools">{available.filter(t=>t.fallback!==false).map(t=>
+  <details key={t.id} open={t.id==='files'&&drawingSettings}><summary>{t.label}</summary>{t.content}</details>
+ )}</div>;
+ return <>
+  <DrawingCoverageRibbon drawingSettings={drawingSettings} preferences={preferences} setPreferences={setPreferences}
+   tabs={available} actions={[...actions,...catalogueActions]} fallback={fallback} initialTab={drawingSettings?'tools':'files'}/>
+  {children}
+  {catalogueView&&<EstimatorMaterialCatalogue catalogue={catalogue} initialView={catalogueView} itemLabel={itemLabel}
+   onClose={()=>setCatalogueView(null)} onUse={onUseMaterial}/>}
+ </>;
+}

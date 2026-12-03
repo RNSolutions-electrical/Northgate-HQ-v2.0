@@ -1,0 +1,15 @@
+.assembly-work-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
+.assembly-work-dialog{box-sizing:border-box;width:min(850px,92vw);max-height:85vh;overflow:auto;color:#233247;background:#fff;border:1px solid #b7c6d9;border-radius:.45rem;padding:1rem}
+.assembly-work-dialog::backdrop{background:#10253c85}
+.assembly-work-dialog>header,.assembly-work-create-row,.assembly-work-sources{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.assembly-work-dialog>header{justify-content:space-between}
+.assembly-work-dialog>header h2{margin:0}
+.assembly-work-dialog fieldset{margin:.5rem 0;border:1px solid #bcc9d9;border-radius:.3rem}
+.assembly-work-create-row label,.assembly-work-dialog form>label{display:inline-flex;gap:.24rem;align-items:center;margin:.35rem}
+.assembly-work-create-row input[type=number],.assembly-work-dialog form>label input[type=number]{width:7ch}
+.assembly-work-create-row input{max-width:22ch}
+.assembly-work-sources{align-items:flex-start;gap:1rem}
+.assembly-work-sources>section{min-width:min(17rem,100%);flex:1}
+.assembly-work-sources ul{max-height:28vh;overflow:auto;margin:0;padding:0;list-style:none}
+.assembly-work-sources li{margin:.25rem 0}
+.assembly-work-sources button[aria-pressed=true]{color:#fff;background:#234675}
