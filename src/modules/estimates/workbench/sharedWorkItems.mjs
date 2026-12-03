@@ -99,7 +99,7 @@ export function rebaseOpenDraftMaterials(baseline,remote,edit){
   const old=oldMap.get(lineId),next=newMap.get(lineId),ours=local.get(lineId);
   if(json(old)===json(next))continue;
   if(json(old)!==json(ours)&&json(ours)!==json(next))return null;
-  if(next)local.set(lineId,next);else local.delete(lineId);
+  if(next)local.set(lineId,structuredClone(next));else local.delete(lineId);
  }
- return {...edit,item:{...edit.item,lines:[...local.values()],betaMaterialSync:newSync}};
+ return {...edit,item:{...edit.item,lines:[...local.values()],betaMaterialSync:structuredClone(newSync)}};
 }
