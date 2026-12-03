@@ -5,6 +5,8 @@ import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
 import {createDrawingWorkDraft,originalFromArchive} from './drawingCoverage.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {isBetaEnabled} from './electricalBeta.mjs';
+import {betaRoute,betaStorageKey} from './electricalBetaSync.mjs';
+import ElectricalBetaPreview from './ElectricalBetaPreview.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
 import {loadAssemblyUsage,loadLegacyAssemblyOrigins} from './assemblyUsage.mjs';
 import {withDraftIdentity} from './draftIdentity.mjs';
@@ -15,7 +17,7 @@ import { getSupabaseAccessToken } from '../../../services/clerkToken.js';
 import React,{lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useAuth} from '@clerk/clerk-react';
-import {useBlocker,useLocation,useNavigate,useOutletContext,useParams} from 'react-router-dom';
+import {useBlocker,useHref,useLocation,useNavigate,useOutletContext,useParams} from 'react-router-dom';
 import {Plus,ArrowLeft,RefreshCw} from 'lucide-react';
 import {usePermissions} from '../../../hooks/usePermissions.js';
 import {createSupabaseClient} from '../../../services/supabaseClient.js';
@@ -63,6 +65,8 @@ function EditorFrame({document,onSave,onApprove,approvedSnapshot,permissions,onD
 }
 export default function WorkbenchRoute({libraryOnly=false}){
  const location=useLocation(),navigate=useNavigate(),{estimateId}=useParams();
+ const betaPopoutHref=useHref(betaRoute(location,true));
+ const detachedBeta=new URLSearchParams(location.search).get('electricalBeta')==='popout';
  const permissions=usePermissions(),{getToken,userId:recipeActorId}=useAuth();
  const recipeActor=useRef(recipeActorId),recipeMounted=useRef(true);recipeActor.current=recipeActorId;
  useEffect(()=>{recipeMounted.current=true;return()=>{recipeMounted.current=false;};},[]);
@@ -502,7 +506,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const personalLocked=personalMode&&!['draft','returned','declined'].includes(selected.estimates?.status);
   const officialPending=!personalMode&&selected.estimates?.status==='submitted',officialApproved=!personalMode&&selected.estimates?.status==='approved';
   const betaAvailable=isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA)&&!personalMode&&division==='Electrical'&&permissions.canEstimate&&permissions.canAccessDeveloper&&!!recipeActorId;
-  const selectedBetaKey=betaAvailable?'hq.electricalBeta.v1:'+recipeActorId+':'+selected.estimate_id:null;
+  const selectedBetaKey=betaAvailable?betaStorageKey(recipeActorId,selected.estimate_id):null;
   const requireBeta=()=>{
    if(!betaAvailable||!recipeMounted.current||recipeActor.current!==recipeActorId||active.current?.estimate_id!==selected.estimate_id)
     throw Error('Open the same Electrical estimate in staging before continuing.');
@@ -554,10 +558,19 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const assertPackageCurrent=()=>{
    if(dirty.current||saving.current||active.current?.estimate_id!==selected.estimate_id||active.current?.revision!==selected.revision)throw Error('Save or reopen the estimate before using the saved drawing basis. Unsaved changes are not included.');
   };
+  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onClose={()=>detachedBeta?navigate(betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
+  if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack" aria-label="Electrical Beta separate tab">
+   {error&&<p role="alert">{error}</p>}
+   {editor||<p>Electrical Beta is unavailable for this estimate or account.</p>}
+  </section>;
   return <section className="workspace-stack">
    {error&&<p role="alert">{error}</p>}
-   {betaAvailable&&<div><button type="button" className="secondary-button" aria-expanded={betaKey===selectedBetaKey} onClick={()=>setBetaKey(v=>v===selectedBetaKey?null:selectedBetaKey)}>Electrical Beta</button></div>}
-   {betaAvailable&&betaKey===selectedBetaKey&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} onClose={()=>setBetaKey(null)}/></Suspense>}
+   {betaAvailable&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+    <button type="button" className="secondary-button" aria-expanded={betaKey===selectedBetaKey} onClick={()=>setBetaKey(v=>v===selectedBetaKey?null:selectedBetaKey)}>Electrical Beta</button>
+    {globalThis.navigator?.locks&&<a className="secondary-button" href={betaPopoutHref} target="_blank" rel="noopener noreferrer" onClick={()=>setBetaKey(null)}>Open Beta in new tab</a>}
+   </div>}
+   {betaAvailable&&<ElectricalBetaPreview key={selectedBetaKey} storageKey={selectedBetaKey}/>}
+   {betaKey===selectedBetaKey&&editor}
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
    {!personalMode&&permissions.canEstimate&&<PersonalEstimateSubmission key={'submission:'+selected.estimate_id} routeKey={location.key} locked={officialPending||officialApproved} lockedLabel={officialApproved?'Approved estimate':'Submitted for review'} lockedMessage={officialApproved?'Approved snapshot retained in Estimates. Linking to a destination is optional.':'This saved estimate is locked while awaiting a review decision.'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitOfficial}/>}
    {!personalMode&&document.blankSlateVersion!==1&&<div><button type="button" aria-haspopup="dialog" className="secondary-button" onClick={()=>setPackageKey(selected.estimate_id)}>Estimate Packages</button></div>}

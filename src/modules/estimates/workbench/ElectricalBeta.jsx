@@ -2,19 +2,17 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import ElectricalBetaDrawing from './ElectricalBetaDrawing.jsx';
 import {basicEmtSuggestion,canMoveGroup,carrySheetCount,csvRequests,groupLabel,newRun,newWorkspace,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
 import {betaFile} from './electricalBetaFiles.mjs';
+import {betaChanged,claimBetaWriter,readBeta} from './electricalBetaSync.mjs';
 import './electricalBeta.css';
 const id=()=>crypto.randomUUID();
 const money=n=>n==null?'Unresolved':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(n);
-function initial(key){
- try{const raw=JSON.parse(localStorage.getItem(key)||'null');return raw?.version===1?{...newWorkspace(),...raw}:newWorkspace();}
- catch{return newWorkspace();}
-}
+const fromStorage=key=>{try{return readBeta(window.localStorage,key)||newWorkspace();}catch{return newWorkspace();}};
 const input=(label,value,change,opts={})=><label>{label}<input {...opts} value={value??''} onChange={e=>change(e.target.value)}/></label>;
 const select=(label,value,change,options)=><label>{label}<select value={value??''} onChange={e=>change(e.target.value)}>{options.map(o=><option key={o[0]} value={o[0]}>{o[1]}</option>)}</select></label>;
 const routeOptions=[['home','Home Run'],['conduit','Conduit Run'],['cable','Cable Run']];
 const kindOptions=[...routeOptions,['device','Device Assembly'],['light','Lighting & Fixture'],['equipment','Equipment Connection'],['custom','Custom Assembly']];
-export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose}){
- const [data,setData]=useState(()=>initial(storageKey)),[active,setActive]=useState(''),[tab,setTab]=useState('Work Items'),[now,setNow]=useState(Date.now),[query,setQuery]=useState(''),[std,setStd]=useState(true),[drawing,setDrawing]=useState(false),[err,setErr]=useState(''),[newName,setNewName]=useState(''),[groupName,setGroupName]=useState(''),[chosen,setChosen]=useState([]),[undo,setUndo]=useState(null);
+export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,detached=false}){
+ const [data,showData]=useState(()=>fromStorage(storageKey)),[active,setActive]=useState(''),[tab,setTab]=useState('Work Items'),[now,setNow]=useState(Date.now),[query,setQuery]=useState(''),[std,setStd]=useState(true),[drawing,setDrawing]=useState(false),[err,setErr]=useState(''),[newName,setNewName]=useState(''),[groupName,setGroupName]=useState(''),[chosen,setChosen]=useState([]),[undo,setUndo]=useState(null);
  const run=data.runs.find(r=>r.id===active),qResult=quoteReview(data.quotes);
  const [drawingSources,setDrawingSources]=useState([]),[drawingNote,setDrawingNote]=useState(''),[savingCopy,setSavingCopy]=useState(false),[copy,setCopy]=useState(null),[copyError,setCopyError]=useState('');
  const [timerCorrection,setTimerCorrection]=useState(false),[newMinutes,setNewMinutes]=useState(''),[timerNote,setTimerNote]=useState('');
@@ -23,7 +21,22 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  const [lastRemoved,setLastRemoved]=useState(null);
  const inFlight=useRef(false);
  const materials=useMemo(()=>searchMaterials([...data.materials,...catalogue],query,std),[data.materials,catalogue,query,std]);
- useEffect(()=>{try{localStorage.setItem(storageKey,JSON.stringify(data));setErr('');}catch{setErr('Browser storage is unavailable. Export the review before closing.');}},[data,storageKey]);
+ const syncLocks=typeof navigator!=='undefined'&&navigator.locks;
+ const writer=useRef(false),latest=useRef(data);
+ const [editorReady,setEditorReady]=useState(false),[lockError,setLockError]=useState(false);
+ useEffect(()=>{
+  const ready=()=>{latest.current=fromStorage(storageKey);showData(latest.current);writer.current=true;setEditorReady(true);};
+  if(!syncLocks){if(!detached)ready();return ()=>{writer.current=false;};}
+  const release=claimBetaWriter(syncLocks,storageKey,ready,()=>setLockError(true));
+  return ()=>{writer.current=false;release();};
+ },[storageKey,syncLocks,detached]);
+ const setData=update=>{
+  if(!writer.current)return;
+  const next=typeof update==='function'?update(latest.current):update;
+  latest.current=next;showData(next);
+  try{localStorage.setItem(storageKey,JSON.stringify(next));window.dispatchEvent(new CustomEvent(betaChanged,{detail:storageKey}));setErr('');}
+  catch{setErr('Browser storage is unavailable. Export the review before closing.');}
+ };
  useEffect(()=>{if(data.timer.started==null)return;const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t);},[data.timer.started]);
  const patch=(k,fn)=>setData(d=>({...d,[k]:fn(d[k])}));
  const patchRun=fn=>patch('runs',rs=>rs.map(r=>r.id===active?fn(r):r));
@@ -133,6 +146,10 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   for(const q of data.quotes){if(q.fileName)betaFile('delete',storageKey+':quote:'+q.id).catch(()=>{});}
   setData(newWorkspace());setActive('');setTab('Work Items');setCopy(null);setDrawing(false);setUndo(null);setChosen([]);setLastRemoved(null);
  }
+ if(!editorReady)return <section className="eb-shell"><h2>{project} · Electrical Beta</h2>
+  <p role="status">{lockError||(!syncLocks&&detached)?'This browser could not open a synchronized editor. Use Electrical Beta in the estimate tab instead.':'Waiting for the other Electrical Beta editor to close. The estimate tab can stay open; close only its Beta panel.'}</p>
+  <button type="button" onClick={onClose}>Back to estimate</button></section>;
+
  return <div className="eb-shell" aria-label="Electrical Beta workspace">
    <header className="eb-header"><div><small>STAGING REHEARSAL</small><h2>{project} · Electrical Beta</h2><p>Blank beta workspace. Work is saved in this browser only. The original estimate, catalog and quotes are not changed.</p></div>
     <div><strong>Estimating time {time}</strong> <button type="button" onClick={()=>{const n=Date.now();setNow(n);patch('timer',t=>stepTimer(t,t.started==null,n));}}>{data.timer.started!=null?'Pause':elapsed?'Resume':'Start'}</button> <button type="button" disabled={data.timer.started!=null} onClick={()=>{setNewMinutes(String(Math.round(elapsed/60)));setTimerNote('');setTimerCorrection(v=>!v);}}>Correct time</button> <button type="button" onClick={onClose}>Back to estimate</button></div></header>
