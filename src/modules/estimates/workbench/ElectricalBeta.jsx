@@ -1,4 +1,4 @@
-import React,{useEffect,useMemo,useRef,useState} from 'react';
+import React,{useEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
 import ElectricalBetaDrawing from './ElectricalBetaDrawing.jsx';
 import {basicEmtSuggestion,canMoveGroup,csvRequests,groupLabel,newRun,newWorkspace,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
 import {betaFile} from './electricalBetaFiles.mjs';
@@ -11,7 +11,7 @@ const input=(label,value,change,opts={})=><label>{label}<input {...opts} value={
 const select=(label,value,change,options)=><label>{label}<select value={value??''} onChange={e=>change(e.target.value)}>{options.map(o=><option key={o[0]} value={o[0]}>{o[1]}</option>)}</select></label>;
 const routeOptions=[['home','Home Run'],['conduit','Conduit Run'],['cable','Cable Run']];
 const kindOptions=[...routeOptions,['device','Device Assembly'],['light','Lighting & Fixture'],['equipment','Equipment Connection'],['custom','Custom Assembly']];
-export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,sharedItems=[],publishSharedWork,detached=false}){
+export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,sharedItems=[],publishSharedWork,detached=false,workspaceRef,workspaceTools}){
  const [data,showData]=useState(()=>fromStorage(storageKey)),[active,setActive]=useState(''),[tab,setTab]=useState('Work Items'),[now,setNow]=useState(Date.now),[query,setQuery]=useState(''),[std,setStd]=useState(true),[drawing,setDrawing]=useState(false),[err,setErr]=useState(''),[newName,setNewName]=useState(''),[groupName,setGroupName]=useState(''),[chosen,setChosen]=useState([]),[undo,setUndo]=useState(null);
  const run=data.runs.find(r=>r.id===active),qResult=quoteReview(data.quotes);
  const [drawingSources,setDrawingSources]=useState([]),[drawingNote,setDrawingNote]=useState(''),[savingCopy,setSavingCopy]=useState(false),[copy,setCopy]=useState(null),[copyError,setCopyError]=useState('');
@@ -20,7 +20,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  const [recipeIssue,setRecipeIssue]=useState('');
  const [lastRemoved,setLastRemoved]=useState(null);
  const [sharedStatus,setSharedStatus]=useState('');
- const pendingNames=useRef(new Map());
+ const pendingNames=useRef(new Map()),attachmentWrites=useRef(0),draftWriteFailed=useRef(false),betaDrawingRef=useRef(null);
  const shared=sharedItems.find(i=>i.id===active);
  const [counterStatus,setCounterStatus]=useState(''),[counterBusy,setCounterBusy]=useState(false);
  const counterAbort=useRef(null);
@@ -56,8 +56,8 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   if(!writer.current)return;
   const next=typeof update==='function'?update(latest.current):update;
   latest.current=next;showData(next);
-  try{localStorage.setItem(storageKey,JSON.stringify(next));window.dispatchEvent(new CustomEvent(betaChanged,{detail:storageKey}));setErr('');}
-  catch{setErr('Browser storage is unavailable. Export the review before closing.');}
+  try{localStorage.setItem(storageKey,JSON.stringify(next));draftWriteFailed.current=false;window.dispatchEvent(new CustomEvent(betaChanged,{detail:storageKey}));setErr('');}
+  catch{draftWriteFailed.current=true;setErr('Browser storage is unavailable. Export the review before closing.');}
  };
  useEffect(()=>{if(data.timer.started==null)return;const t=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(t);},[data.timer.started]);
  const patch=(k,fn)=>setData(d=>({...d,[k]:fn(d[k])}));
@@ -85,7 +85,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  }
  function commitWorkName(candidate){if(publishSharedWork&&candidate?.name.trim())syncWorkName(candidate).catch(()=>{});}
  useEffect(()=>{
-  if(!editorReady)return;
+ if(!editorReady)return;
   const remote=new Map(sharedItems.map(item=>[item.id,item.name]));
   const rows=latest.current.runs;
   if(rows.some(r=>r.sharedName&&r.sharedName===r.name&&remote.has(r.id)&&remote.get(r.id)!==r.sharedName)){
@@ -192,8 +192,10 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   if(!file)return;
   if(file.size>15*1024*1024){setQuoteFileError('Choose a quote file up to 15 MiB.');return;}
   setQuoteFileError('');
+  attachmentWrites.current++;
   try{await betaFile('put',storageKey+':quote:'+q.id,file);patch('quotes',qs=>qs.map(x=>x.id===q.id?{...x,fileName:file.name}:x));}
   catch(e){setQuoteFileError(e.message||'Could not save the quote attachment in this browser.');}
+  finally{attachmentWrites.current--;}
  }
  async function getQuoteFile(q){
   try{const file=await betaFile('get',storageKey+':quote:'+q.id);if(!file)throw Error('Quote attachment is unavailable in this browser.');
@@ -205,13 +207,40 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   for(const q of data.quotes){if(q.fileName)betaFile('delete',storageKey+':quote:'+q.id).catch(()=>{});}
   setData(newWorkspace());setActive('');setTab('Work Items');setCopy(null);setDrawing(false);setUndo(null);setChosen([]);setLastRemoved(null);
  }
- if(!editorReady)return <section className="eb-shell"><h2>{project} · Electrical Beta</h2>
+ useImperativeHandle(workspaceRef,()=>({
+  refreshBlocker(){
+   if(pendingNames.current.size||attachmentWrites.current||inFlight.current||counterAbort.current)return 'Wait for Beta to finish its current operation.';
+   if(draftWriteFailed.current)return 'Beta draft is still in memory. Save it or export the review before refreshing.';
+   if(newName.trim()||groupName.trim()||(timerCorrection&&timerNote.trim()))return 'Finish or clear the open Beta form first.';
+   return betaDrawingRef.current?.refreshBlocker?.()||'';
+  },
+  async saveWorkspace(){
+   if(!writer.current)throw Error('This Beta window is waiting for the editing lock.');
+   if(attachmentWrites.current||inFlight.current)throw Error('Wait for the Beta attachment or staging copy to finish.');
+   let failedName=false;
+   const names=await Promise.allSettled([...pendingNames.current.values()].map(entry=>entry.promise));
+   failedName=names.some(result=>result.status==='rejected');
+   if(!writer.current)throw Error('Beta was closed before the draft could save.');
+   try{
+    localStorage.setItem(storageKey,JSON.stringify(latest.current));
+    draftWriteFailed.current=false;
+    window.dispatchEvent(new CustomEvent(betaChanged,{detail:storageKey}));setErr('');
+   }catch{
+    draftWriteFailed.current=true;
+    throw Error('Beta draft is still in memory. Export the review before closing.');
+   }
+   if(failedName)throw Error('Beta draft saved in this browser, but a work-item name did not sync.');
+   return 'Rehearsal draft saved in this browser. Not applied to the estimate.';
+  }
+ }));
+ if(!editorReady)return <section className="eb-shell"><h2>{project} · Electrical Beta</h2>{workspaceTools}
   <p role="status">{lockError||(!syncLocks&&detached)?'This browser could not open a synchronized editor. Use Electrical Beta in the estimate tab instead.':'Waiting for the other Electrical Beta editor to close. The estimate tab can stay open; close only its Beta panel.'}</p>
   <button type="button" onClick={onClose}>Back to estimate</button></section>;
 
  return <div className="eb-shell" aria-label="Electrical Beta workspace">
    <header className="eb-header"><div><small>STAGING REHEARSAL</small><h2>{project} · Electrical Beta</h2><p>Blank beta workspace. Work is saved in this browser only. The original estimate, catalog and quotes are not changed.</p></div>
     <div><strong>Estimating time {time}</strong> <button type="button" onClick={()=>{const n=Date.now();setNow(n);patch('timer',t=>stepTimer(t,t.started==null,n));}}>{data.timer.started!=null?'Pause':elapsed?'Resume':'Start'}</button> <button type="button" disabled={data.timer.started!=null} onClick={()=>{setNewMinutes(String(Math.round(elapsed/60)));setTimerNote('');setTimerCorrection(v=>!v);}}>Correct time</button> <button type="button" onClick={onClose}>Back to estimate</button></div></header>
+   {workspaceTools}
    {timerCorrection&&<div className="eb-row">
     {input('Total estimating minutes',newMinutes,setNewMinutes,{type:'number',min:0,step:'any'})}{input('Correction note',timerNote,setTimerNote)}
     <button type="button" disabled={!timerNote.trim()||newMinutes===''||!Number.isFinite(Number(newMinutes))||Number(newMinutes)<0||data.timer.started!=null} onClick={()=>{patch('timer',t=>({...t,ms:Number(newMinutes)*60000,corrections:[...(t.corrections||[]),{before:t.ms,after:Number(newMinutes)*60000,note:timerNote.trim(),at:new Date().toISOString()}]}));setTimerCorrection(false);}}>Save time correction</button>
@@ -267,7 +296,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
      <button type="button" onClick={()=>{setLastRemoved(run);patch('runs',rs=>rs.filter(r=>r.id!==active));setChosen(xs=>xs.filter(x=>x!==active));setActive('');}}>Remove beta work item</button></div>
     {counting&&<p>{detached?'Uses the existing drawing counter in your estimate tab.':'Uses the existing drawing counter in Estimate Packages.'} Drawing marks and quantities stay in Estimate Packages until you choose how to carry them.</p>}
     {counting&&run.countSheets?.length>0&&<p>Drawing counts: {run.countSheets.map(s=>s.file+' page '+s.page+': '+s.points.length).join(' · ')}</p>}
-    {drawing&&<>{drawingNote&&<p role="status">{drawingNote}</p>}<ElectricalBetaDrawing key={run.id} onCarry={runFields} drawingSources={drawingSources} loadDrawing={loadDrawing}/></>}
+    {drawing&&<>{drawingNote&&<p role="status">{drawingNote}</p>}<ElectricalBetaDrawing key={run.id} workspaceRef={betaDrawingRef} onCarry={runFields} drawingSources={drawingSources} loadDrawing={loadDrawing}/></>}
     <h3>Add material</h3>
     <div className="eb-row">{input('Search staging catalog',query,setQuery)}<button type="button" aria-pressed={std} onClick={()=>setStd(true)}>Standard</button><button type="button" aria-pressed={!std} onClick={()=>setStd(false)}>Full</button></div>
     <p>{std?'Standard starter set: existing records matched to the catalog rules. Unmatched items remain available in Full.':'Full staging catalog. Limit 60 results per search.'}</p>

@@ -1,9 +1,9 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useImperativeHandle,useRef,useState} from 'react';
 import {polylineFeet} from './electricalBeta.mjs';
-export default function ElectricalBetaDrawing({onCarry,drawingSources=[],loadDrawing,countMode=false}){
+export default function ElectricalBetaDrawing({onCarry,drawingSources=[],loadDrawing,countMode=false,workspaceRef}){
  const [file,setFile]=useState(null),[pdf,setPdf]=useState(null),[page,setPage]=useState(1),[scale,setScale]=useState([]),[feet,setFeet]=useState(''),[points,setPoints]=useState([]),[mode,setMode]=useState('scale'),[warn,setWarn]=useState(''),[size,setSize]=useState(null),[zoom,setZoom]=useState(.75);
  const [sourceId,setSourceId]=useState(''),[opening,setOpening]=useState(false);
- const canvas=useRef(),request=useRef(0);
+ const canvas=useRef(),request=useRef(0),carried=useRef(null);
  useEffect(()=>()=>{request.current++;},[]);
  async function openSaved(){
   const src=drawingSources.find(d=>d.key===sourceId);if(!src||!loadDrawing)return;
@@ -39,6 +39,12 @@ export default function ElectricalBetaDrawing({onCarry,drawingSources=[],loadDra
   return()=>{active=false;render?.cancel();};
  },[pdf,page]);
  const measured=polylineFeet(points,scale,Number(feet));
+ useImperativeHandle(workspaceRef,()=>({refreshBlocker(){
+  if(opening)return 'Wait for the Beta drawing to open.';
+  if((points.length||scale.length||feet!=='')&&(carried.current?.points!==points||carried.current?.scale!==scale||carried.current?.feet!==feet))return 'Carry the current Beta drawing measurement or close its viewer first.';
+  return '';
+ }}));
+ function carry(result){onCarry(result);carried.current={points,scale,feet};}
  return <section className="eb-drawing"><h3>Measure from PDF</h3>
   {!!drawingSources.length&&<div className="eb-row"><label>Saved staging drawing<select value={sourceId} onChange={e=>setSourceId(e.target.value)}><option value="">Select drawing issue</option>{drawingSources.map(s=><option key={s.key} value={s.key}>{s.label}</option>)}</select></label><button type="button" disabled={!sourceId||opening} onClick={openSaved}>{opening?'Opening…':'Open saved drawing'}</button></div>}
   <label>Drawing PDF<input type="file" accept="application/pdf,.pdf" onChange={e=>setFile(e.currentTarget.files?.[0]||null)}/></label>
@@ -52,8 +58,8 @@ export default function ElectricalBetaDrawing({onCarry,drawingSources=[],loadDra
    <button type="button" disabled={zoom<=.3} onClick={()=>setZoom(v=>Math.max(.3,v-.2))}>Zoom out</button>
    <button type="button" disabled={zoom>=2} onClick={()=>setZoom(v=>Math.min(2,v+.2))}>Zoom in</button>
    <button type="button" disabled={!points.length} onClick={()=>setPoints(old=>old.slice(0,-1))}>Undo point</button>
-   {countMode?<button type="button" disabled={!points.length} onClick={()=>onCarry({count:points.length,countEvidence:{file:file.name,page,points}})}>Carry {points.length} count</button>
-   :<button type="button" disabled={!(measured>0)} onClick={()=>onCarry({feet:+measured.toFixed(2),lengthSource:'Drawing',measurement:{file:file.name,page,points,calibration:scale,knownFeet:Number(feet)}})}>Carry {measured==null?'length':measured.toFixed(2)+' ft'}</button>}
+   {countMode?<button type="button" disabled={!points.length} onClick={()=>carry({count:points.length,countEvidence:{file:file.name,page,points}})}>Carry {points.length} count</button>
+   :<button type="button" disabled={!(measured>0)} onClick={()=>carry({feet:+measured.toFixed(2),lengthSource:'Drawing',measurement:{file:file.name,page,points,calibration:scale,knownFeet:Number(feet)}})}>Carry {measured==null?'length':measured.toFixed(2)+' ft'}</button>}
   </div>
   <p>{countMode?'Click each device or fixture on this sheet.':mode==='scale'?'Calibration points: '+scale.length+'/2':'Click start, bends, and end to trace one run.'}</p>
   <div className="eb-sheet-scroll"><div className="eb-sheet">

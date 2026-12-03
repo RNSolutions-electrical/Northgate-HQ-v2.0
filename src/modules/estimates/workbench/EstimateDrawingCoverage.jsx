@@ -2,7 +2,7 @@ import {drawingCountPreview} from '../app/estimatorApp.mjs';
 import {changeTakeoffGroup,filterSheetMarks,takeoffUpdate} from './takeoffPanel.mjs';
 import {isLinearWorkItem} from './drawingCoverage.mjs';
 import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem,numberRuns,runChoices,runMidpoint,nearestRun,translateRun} from './linearTakeoff.mjs';
-import React,{useEffect,useMemo,useRef,useState} from 'react';
+import React,{useEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
 import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
 import {counterPending} from './electricalCounterHandoff.mjs';
 const MODES=[['pan','Pan'],['rectangle','Coverage box'],['highlight','Highlighter'],['count','Count devices'],['select','Select counter'],['linear','Linear Takeoff'],['select-run','Select run']];
@@ -47,10 +47,12 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview}){
+export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
- const [item,setItem]=useState(()=>preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState(preferCount&&!readOnly?'count':'pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
+ const resumeFile=Number.isInteger(resume?.file)&&entry.files[resume.file]?resume.file:0;
+ const resumePage=Number.isInteger(resume?.page)&&entry.files[resumeFile]?.sheets?.[resume.page-1]?resume.page:1;
+ const [item,setItem]=useState(()=>work.some(w=>w.id===resume?.item)?resume.item:preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(resumeFile),[page,setPage]=useState(resumePage),[mode,setMode]=useState((resume?.mode==='count'||preferCount)&&!readOnly?'count':'pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
  const [style,setStyle]=useState(()=>counterStyle());
  const [doc,setDoc]=useState(null),[dims,setDims]=useState(null),[history,setHistory]=useState({past:[],marks:[],future:[]}),[savedMarks,setSavedMarks]=useState(null),[working,setWorking]=useState(null);
@@ -399,6 +401,25 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   const v=read(await db.rpc('save_estimate_drawing_coverage',{p_id:entry.id,p_expected_revision:revision,p_marks:history.marks}));
   setRevision(v);setSavedMarks(history.marks);onSaved?.();
  }
+ const unfinished=()=>gesture.current||path.length>0||calibrating||working||movingRun||runEdit||newName.trim()||(manual!==''&&mode==='linear');
+ useImperativeHandle(workspaceRef,()=>({
+  refreshBlocker(){
+   if(busy)return 'Wait for the drawing operation to finish.';
+   if(dirty||unfinished())return 'Save your marks and finish the active drawing action first.';
+   return '';
+  },
+  beforeRefresh(){onRememberPosition?.({packageId:entry.id,file,page,item,mode});},
+  async saveWorkspace(){
+   if(busy||unfinished())throw Error('Finish the active drawing action before saving.');
+   if(readOnly)return 'Read-only. Nothing to save.';
+   if(revision===null)throw Error('The drawing is still loading.');
+   if(!dirty)return 'Drawing marks are already saved.';
+   setError('');setBusy(true);
+   try{await save();setStatus('Drawing marks saved.');return 'Drawing marks saved.';}
+   catch(error){setError(error.message);throw error;}
+   finally{setBusy(false);}
+  }
+ }));
  async function op(fn){
   setError('');setBusy(true);
   try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}
@@ -459,6 +480,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    </>}
   </div>);
  return <section className="coverage-controls">
+  {workspaceTools}
   <div className="coverage-toolbar coverage-actions" role="group" aria-label="Package actions">
    <h2 id="estimate-package-title">Drawing coverage</h2>
    <button type="button" disabled={!mutable||!dirty} onClick={()=>op(async()=>{await save();setStatus('Drawing marks saved.');})}>Save drawing marks</button>

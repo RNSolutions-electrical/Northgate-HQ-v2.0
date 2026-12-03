@@ -1,3 +1,4 @@
+import {useImperativeHandle} from 'react';
 import {useUser} from '@clerk/clerk-react';
 import EstimateDrawingCoverage from './EstimateDrawingCoverage.jsx';
 import './drawingCoverage.css';
@@ -19,8 +20,8 @@ function downloadBlob(blob,name){
  const url=URL.createObjectURL(blob),link=document.createElement('a');
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest,desk=false,onCountPreview}){
- const dialog=useRef(null),{user}=useUser();
+export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest,desk=false,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition}){
+ const dialog=useRef(null),coverageActions=useRef(null),{user}=useUser();
  async function getGeneratedBy(db){
   if(!user?.id)throw Error('Sign in before generating a drawing PDF.');
   const name=value=>typeof value==='string'&&value.trim()&&!value.includes('@')&&value.trim()!==user.id?value.trim():null;
@@ -50,13 +51,13 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   if(history===null)return;
   handledCounter.current=counterRequest.id;
   const available=history.filter(entry=>entry.files?.some(file=>file.sheets?.length));
-  const entry=chooseCounterPackage(history);
+  const entry=available.find(candidate=>candidate.id===resume?.packageId)||chooseCounterPackage(history);
   if(entry){
    setPreferCount(true);setCoverage(entry);return;
   }
   const message=available.length?'Choose Open drawing coverage on the package you want in the estimate tab.':'No saved drawing package. Add and save a PDF in Estimate Packages first.';
   setCounterPrompt(available.length>0);setStatus(message);counterRequest.reply('selection',message);
- },[counterRequest,history,historyError,coverage,busy,canCreate,approved]);
+ },[counterRequest,history,historyError,coverage,busy,canCreate,approved,resume]);
 
  const drawingsOnly=!includeEstimateReports(estimate.document,!!approved);
  const confirm=(row,i,field,value)=>setDrawings(ds=>ds.map((d,n)=>n!==row?d:{...d,sheets:d.sheets.map((s,j)=>j===i?{...s,[field]:value}:s)}));
@@ -130,13 +131,27 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    setStatus('');
   });
  }
+ useImperativeHandle(workspaceRef,()=>({
+  refreshBlocker(){
+   if(busy)return 'Wait for the package operation to finish.';
+   if(drawings.length)return 'Save the uploaded drawings for takeoff or remove them first.';
+   return coverageActions.current?.refreshBlocker?.()||'';
+  },
+  beforeRefresh(){coverageActions.current?.beforeRefresh?.();},
+  async saveWorkspace(){
+   if(busy)throw Error('Wait for the package operation to finish.');
+   if(drawings.length)throw Error('Use Save drawings for takeoff to save the uploaded PDFs.');
+   return coverageActions.current?coverageActions.current.saveWorkspace():'No open drawing marks to save.';
+  }
+ }));
  function close(){
   if(busy)return;
   if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
  }
  return <dialog ref={dialog} className={[coverage?'estimate-coverage-dialog':'',desk?'est-counter-desk':''].filter(Boolean).join(' ')} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  {coverage?<EstimateDrawingCoverage key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} onCountPreview={onCountPreview} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount&&!counterRequest?.workItemId?null:counterRequest}/>:<>
+  {coverage?<EstimateDrawingCoverage key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} onCountPreview={onCountPreview} workspaceRef={coverageActions} workspaceTools={workspaceTools} resume={coverage.id===resume?.packageId?resume:null} onRememberPosition={onRememberPosition} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount&&!counterRequest?.workItemId?null:counterRequest}/>:<>
   <h2 id="estimate-package-title">Estimate packages</h2>
+  {workspaceTools}
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>
    <legend>Add drawings</legend>

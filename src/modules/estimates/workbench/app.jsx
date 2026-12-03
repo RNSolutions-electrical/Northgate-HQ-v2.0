@@ -1,7 +1,7 @@
 import {SharedAssemblyDetails,useSharedAssemblyRows} from './SharedAssemblyDetails.jsx';
 import {assemblyOrigin,combinedAssemblyRows} from './assemblyUsage.mjs';
 import {effectiveLaborRate,normalizeLaborRates,inheritAssemblyRate,refreshLaborRates,validateLaborRates,rateNumber} from './laborRates.mjs';
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useImperativeHandle,useEffect, useRef, useState} from 'react';
 import ChecklistManagement from './ChecklistManagement.jsx';
 import CatalogueMaterialForm from './CatalogueMaterialForm.jsx';
 import EstimateNote from './EstimateNote.jsx';
@@ -61,7 +61,7 @@ function LineDetails({line,summary,children}){
  useEffect(()=>{if(!line.name||line.name==='Additional labor')ref.current.open=true;},[]);
  return <details ref={ref} className="component"><summary>{summary}</summary><div className="component-editor">{children}</div></details>;
 }
-export default function WorkbenchEditor({initialDocument,onSave,onApprove,approvedSnapshot,onSaveLibrarySettings,onLoadLibraryRates,canEditCatalog,canApprove=false,readOnly=false,frameWindow,onDirty,onExit,onReloadLibrary,libraryOnly=false,onArchiveAssembly,onArchiveEstimate,onCreateRevision,version=1,onOpenOriginal,handoffClient,onHandoff,onOpenHandoff,existingHandoff,checklistConfig=null,onReloadChecklist,onCatalogueMaterial,canManageChecklist=false,isDeveloper=false,onChecklistDefinition,associatedJob,onOpenJob,sharedRecipeClient,libraryDivision,onLoadAssemblyUsage,onLoadAssemblyOrigins}){
+export default function WorkbenchEditor({initialDocument,onSave,onApprove,approvedSnapshot,onSaveLibrarySettings,onLoadLibraryRates,canEditCatalog,canApprove=false,readOnly=false,frameWindow,onDirty,onExit,onReloadLibrary,libraryOnly=false,onArchiveAssembly,onArchiveEstimate,onCreateRevision,version=1,onOpenOriginal,handoffClient,onHandoff,onOpenHandoff,existingHandoff,checklistConfig=null,onReloadChecklist,onCatalogueMaterial,canManageChecklist=false,isDeveloper=false,onChecklistDefinition,associatedJob,onOpenJob,sharedRecipeClient,libraryDivision,onLoadAssemblyUsage,onLoadAssemblyOrigins,drawingEditorRef}){
  const window=frameWindow||globalThis.window;
  const [libraryView,setLibraryView]=useLibraryView(window);
  const [catalogueError,setCatalogueError]=useState('');
@@ -169,6 +169,16 @@ export default function WorkbenchEditor({initialDocument,onSave,onApprove,approv
   try{const assembly=assemblyLibrarySave(reusable,{name});if(await persist(data,[],assembly)){setModal(null);setNotice(`${name} saved to the Assembly Library`);}}
   catch(error){setSaveError(error.message);}
  }
+ useImperativeHandle(drawingEditorRef,()=>({
+  refreshBlocker(){return busy||edit||modal||!saved||page==='handoff'?'Save or close the active estimate editor first.':'';},
+  async saveWorkspace(){
+   if(busy||edit||modal||page==='handoff')throw Error('Finish the open form in Estimate before saving.');
+   if(readOnly||data.approvedAt)return 'Read-only. Nothing to save.';
+   if(saved)return 'Already saved.';
+   if(!await persist(data))throw Error('The estimate could not save. Check the estimate editor.');
+   return 'Draft saved.';
+  }
+ }));
  function renderItem(item,parent){const v=itemPricing(item,data),isExpanded=expandedItems.has(parent.id+':'+item.id);return <section className={'work-item-group '+(issues(item,data).length?'incomplete':'')} aria-label={`Work item ${workItemReference(parent,item)} ${item.name}`} key={item.id}><div className="item-row">
   <button className="item-open" aria-expanded={isExpanded} aria-label={`${isExpanded?'Collapse':'Expand'} work item ${item.name}`} onClick={()=>toggleItem(item,parent)}>{isExpanded?<ChevronDown size={16}/>:<ChevronRight size={16}/>}<span className="identifier">{workItemReference(parent,item)}</span><span className="item-summary"><strong>{item.name}</strong><small>{item.kind} · {item.qty} {item.qty===1?'unit':'units'} · {item.lines?.length||0} components</small><small>{effectiveLaborRate(item,data).source}: {money(effectiveLaborRate(item,data).rate)}/hour{effectiveLaborRate(item,data).override?' - Override active':''}</small>{(item.components?.some(c=>c.internalNotes?.trim())||item.lines?.some(l=>l.notes?.trim()))&&<small className="note-indicator">Component / resource notes</small>}<small className="item-detail-hint">{isExpanded?'Hide details':'Show details'}</small></span></button>
   <EstimateNote label="Internal work item notes" value={item.notes} readOnly={readOnly||!!data.approvedAt} disabled={busy} onSave={value=>update(d=>{d.entries.find(e=>e.id===parent.id).items.find(i=>i.id===item.id).notes=value;return d;})}/>
