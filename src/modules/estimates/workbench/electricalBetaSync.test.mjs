@@ -45,9 +45,9 @@ test('one browser writer, latest draft on handoff, queued request can be cancele
  assert.deepEqual(events,['first','second saw 1']);
  end2();
 });
-test('staging gate and route order keep the normal editor mounted only in the original tab',()=>{
+test('workspace route order keep the normal editor mounted only in the original tab',()=>{
  const source=readFileSync(new URL('./WorkbenchRoute.jsx',import.meta.url),'utf8');
- assert.match(source,/if\(detachedBeta&&isBetaEnabled\([\s\S]+?<\/section>;[\s\S]+?<ElectricalBetaPreview[\s\S]+?<EditorFrame fitViewport/);
+ assert.match(source,/if\(detachedBeta\)return [\s\S]+?<\/section>;[\s\S]+?<ElectricalBetaPreview[\s\S]+?<EditorFrame fitViewport/);
  assert.match(source,/target="_blank" rel="noopener noreferrer"/);
  assert.match(source,/p_estimate_id:null,p_division:'Electrical'/);
 });

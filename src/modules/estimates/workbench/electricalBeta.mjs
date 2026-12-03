@@ -1,6 +1,5 @@
 export const newRun=(id,kind='home',start='')=>({id,kind,start,end:'',name:'',feet:'',lengthSource:'Manual',notes:'',lines:[]});
 export const newWorkspace=()=>({version:1,runs:[],boxes:[],quotes:[],materials:[],groups:[],timer:{started:null,ms:0}});
-export const isBetaEnabled=(env,flag)=>env==='staging'&&flag!=='off';
 const number=v=>v==null||typeof v==='boolean'||String(v).trim()===''||!Number.isFinite(Number(v))||Number(v)<0?null:Number(v);
 export function runReview(run){
  const feet=number(run.feet), rows=run.lines.map(line=>{

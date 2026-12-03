@@ -101,3 +101,21 @@ test('Estimate, Assemblies and Drawings share one tool-first heading and job nam
  assert.match(route,/linkedJobName\?\.trim\(\)\|\|document.name\?\.trim\(\)/);
  for(const panel of ['estimate','assemblies','drawings'])assert.ok(route.includes('<EstimatorPageHeading panel="'+panel+'" jobName={jobName}/>'));
 });
+
+test('production Assemblies and Drawings launch the matching panel and never silently fall through to Estimate',()=>{
+ const current={pathname:'/estimates/record',search:'?division=Electrical&estimatorApp=1'};
+ const eligible={environment:'production',division:'Electrical',canEstimate:true,actorId:'signed-in',document:{blankSlateVersion:1}};
+ assert.equal(supportsModernEstimator(eligible),true);
+ for(const panel of ['assemblies','drawings']){
+  const url=new URL(estimatorWindowPath(current,panel),'https://example.invalid');
+  assert.equal(url.pathname,current.pathname);
+  assert.equal(estimatorPanel(url.search),panel);
+  assert.equal(isEstimatorWindow('production',url.pathname,url.search,true),true);
+ }
+ const route=readFileSync(new URL('../workbench/WorkbenchRoute.jsx',import.meta.url),'utf8');
+ assert.match(route,/if\(detachedBeta\)return <section className="workspace-stack estimator-assemblies-page"/);
+ assert.match(route,/if\(counterDesk\)return <section className="workspace-stack estimator-drawings-page"/);
+ assert.match(route,/const allowBeta=modernSupported&&!legacy;/);
+ assert.match(route,/const editor=betaAvailable&&<Suspense/);
+ assert.match(route,/createDraft=\{import.meta.env.VITE_APP_ENV==='staging'\?createBetaDraft:undefined\}/);
+});

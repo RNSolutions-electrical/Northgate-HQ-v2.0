@@ -15,7 +15,6 @@ import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
 import {createDrawingWorkDraft,originalFromArchive} from './drawingCoverage.mjs';
 import {saveSharedWorkMaterials,saveSharedWorkName,sharedWorkChannel,sharedWorkList} from './sharedWorkItems.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
-import {isBetaEnabled} from './electricalBeta.mjs';
 import {betaStorageKey,claimBetaWriter} from './electricalBetaSync.mjs';
 import {listenForCounter,makeCounterRequest,requestCounter} from './electricalCounterHandoff.mjs';
 import ElectricalBetaPreview from './ElectricalBetaPreview.jsx';
@@ -790,7 +789,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    renderWorkspaceTools={({assemblies,tools,onUseMaterial,itemLabel})=><EstimatorRibbon workspaceNavigation={workspaceNav('assemblies')} actorId={permissions.userId} catalogue={catalogue} onUseMaterial={onUseMaterial} itemLabel={itemLabel} actions={workspaceFavoriteCommands(workspaceActions,'Beta')}
     tabs={[{id:'files',label:'Files',content:betaTools},{id:'tools',label:'Tools',content:tools},...(assemblies?[{id:'assemblies',label:'Assemblies',content:assemblies}]:[]),{id:'view',label:'View',content:counterPreview}]}/>}
    selectedSharedItemId={linkedSelection.forRole('Beta')?.id} selectedSharedItemToken={linkedSelection.forRole('Beta')?.token} onSelectSharedItem={id=>linkedSelection.select('Beta',id)} sharedItems={sharedItems} publishSharedWork={canSyncShared?publishSharedWork:undefined} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={import.meta.env.VITE_APP_ENV==='staging'?createBetaDraft:undefined} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):(options)=>{navigate(drawingsPath,{state:{...location.state,countWorkItemId:options?.workItemId}});return Promise.resolve({level:'opening',message:'Opening Drawings…'});}} onClose={()=>detachedBeta?navigate(estimatePath,{replace:true,state:location.state}):setBetaKey(null)}/></Suspense>;
-  if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack estimator-assemblies-page" aria-label="Assemblies view">
+  if(detachedBeta)return <section className="workspace-stack estimator-assemblies-page" aria-label="Assemblies view">
    <EstimatorPageHeading panel="assemblies" jobName={jobName}/>
    {error&&<p role="alert">{error}</p>}
    {editor||<p>Assemblies is unavailable for this estimate or account. <Link to={standardPath}>Return to Estimate</Link></p>}

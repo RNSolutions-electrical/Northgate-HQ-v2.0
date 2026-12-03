@@ -1,14 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {basicEmtSuggestion,canMoveGroup,carrySheetCount,csvRequests,groupLabel,isBetaEnabled,newRun,newWorkspace,pilotStandard,polylineFeet,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
+import {basicEmtSuggestion,canMoveGroup,carrySheetCount,csvRequests,groupLabel,newRun,newWorkspace,pilotStandard,polylineFeet,quoteReview,runReview,searchMaterials,stepTimer} from './electricalBeta.mjs';
 import {buildRehearsalDraft} from './electricalRehearsal.mjs';
 import {blankDocument,blankEstimateSummary} from './blankSlate.mjs';
-test('beta isolated to staging and flag off takes precedence',()=>{
- assert.equal(isBetaEnabled('production','on'),false);
- assert.equal(isBetaEnabled('staging','off'),false);
- assert.equal(isBetaEnabled('staging',undefined),true);
- assert.deepEqual(newWorkspace().runs,[]);
-});
 test('R5 style turns are measured as one route and missing calibration is rejected',()=>{
  const points=[{x:0,y:0},{x:4,y:0},{x:4,y:3}];
  assert.equal(polylineFeet(points,points.slice(0,2),20),35);
