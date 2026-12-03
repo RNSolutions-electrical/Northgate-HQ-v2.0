@@ -1,3 +1,4 @@
+import {useNavigate} from 'react-router-dom';
 import {bindTokenToActor} from '../dwelling-load/sessionSafety.js';
 import {useToolAvailability} from '../../hooks/useToolAvailability.jsx';
 import {fetchDaybookHqJobs} from './daybookJobs.js';
@@ -13,7 +14,8 @@ import {SharedCrewSchedule} from './SharedCrewSchedule.jsx';
 const DRAFTS=new Map();
 export function DaybookWorkspace({permissions}) {return <DaybookSession key={permissions.userId||'signed-out'} permissions={permissions}/>;}
 function DaybookSession({permissions}) {
- const [bridgeToken]=useState(()=>crypto.randomUUID()),[frameHTML]=useState(()=>daybookFrame(bridgeToken));
+ const navigate=useNavigate();
+ const [bridgeToken]=useState(()=>crypto.randomUUID()),[frameHTML]=useState(()=>daybookFrame(bridgeToken,import.meta.env.VITE_APP_ENV==='staging'));
  const accessGeneration=useRef(0),accessDenied=useRef(false);
  const availability=useToolAvailability(),jobsGeneration=useRef(0),jobsAllowed=useRef(false);
  const liveJobsAllowed=Boolean(availability&&!availability.loading&&!availability.error&&availability.rows.some(r=>r.module_key==='jobs'&&r.is_enabled===true));
@@ -67,7 +69,7 @@ function DaybookSession({permissions}) {
   const value=data||pending.current;if(!value)return;
   saving.current=true;setBusy(true);setError('');
   try {
-   const checked=await validate(value);if(!mounted.current)return;const current=state.current,split=savePayload(current,checked);
+   const checked=await validate(value);if(!mounted.current)return;if(restoring)for(const entry of checked.events||[])delete entry.wall;const current=state.current,split=savePayload(current,checked);
    const next=await rpc('save_daybook_workspace',{p_personal:split.personal,p_northgate:split.northgate,p_personal_version:current.personal.version,p_northgate_version:current.northgate?.version||0,p_restore:restoring});
    if(!mounted.current)return;state.current=next;
    if(restoring){pending.current=null;send('load',{workspace:plannerData(next),access:daybookAccess(next)});setLoadedBackup(filename);setRestore(null);setDirty(false);}
@@ -98,6 +100,10 @@ function DaybookSession({permissions}) {
    if(m.type==='hq-jobs-request'){const generation=jobsGeneration.current,requestId=m.requestId;if(!state.current?.can_manage_northgate||!jobsAllowed.current){send('hq-jobs-result',{requestId,error:'HQ Jobs availability could not be confirmed.'});return;}withSupabaseTokenRetry(guardedToken,async client=>{if(!active()||accessBlocked)throw Error('Daybook access changed. No request sent.');return {data:await fetchDaybookHqJobs(client)};}).then(r=>{if(active()&&generation===jobsGeneration.current&&jobsAllowed.current)send('hq-jobs-result',r.error?{requestId,error:r.error.message}:{requestId,jobs:r.data});}).catch(e=>{if(active()&&generation===jobsGeneration.current)send('hq-jobs-result',{requestId,error:e.message||String(e)});});}
    if(m.type==='resize'&&Number.isFinite(m.height))setFrameHeight(Math.max(400,Math.min(40000,m.height)));
    if(m.type==='ready'){ready.current=true;initialize();}
+   if(m.type==='open-wall'&&import.meta.env.VITE_APP_ENV==='staging'){
+    if(pending.current&&!window.confirm('Open Wall View? It shows saved items only. Your draft stays here.'))return;
+    navigate('/daybook/wall');
+   }
    if(m.type==='changed'){if(saving.current||accessDenied.current||!state.current)return;pending.current=plannerData(state.current,m.data);DRAFTS.set(permissions.userId,{data:pending.current,workspace:state.current});setDirty(true);}
    if(m.type==='restore'&&!accessDenied.current)setRestore({data:m.data,filename:m.filename});
    if(m.type==='exported')setLastExport(m.filename+' · download requested '+new Date().toLocaleString());

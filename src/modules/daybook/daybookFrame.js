@@ -1,6 +1,6 @@
 import source from './daybook-source.html?raw';
 // Runs in an opaque-origin sandbox: no access to HQ cookies, tokens or browser storage.
-export function daybookFrame(bridgeToken = "") {
+export function daybookFrame(bridgeToken = "", wallEnabled = false) {
   let html = source.replace(/try\{const s=localStorage.getItem\(KEY\);if\(s\)db=JSON.parse\(s\)\}catch\(e\)\{persistence=false\}/, '');
   html = html.replace(/function persist\(\)\{[^\n]+\}/, `function persist(){ parent.postMessage({channel:'hq-daybook',type:'changed',data:hqSafe(db)},'*'); $('saveStatus').textContent='Unsaved changes in HQ'; }`);
   html = html.replace("Import replaces this browser's planner after confirmation.", 'Import proposes replacement of this HQ workspace after a pre-restore snapshot. The original local planner is not changed.');
@@ -8,6 +8,7 @@ export function daybookFrame(bridgeToken = "") {
   html=html.replace('</head>','<style>html,body{overflow-y:hidden}.layout{min-height:0}</style></head>');
   html=html.replace('</head>',`<script>
 const hqBridgeToken=${JSON.stringify(bridgeToken)};
+const hqWallEnabled=${JSON.stringify(wallEnabled)};
 let hqAccess={canManageNorthgate:false,canViewPay:false};
 function hqSafe(data){const x=structuredClone(data);if(!hqAccess.canViewPay){for(const w of x.workers||[]){for(const k of Object.keys(w))if(!['id','name','role','hours','active','contactId','phone','email','company','ptoPlans','ptoWeekdays','ptoExcludeHolidays'].includes(k))delete w[k];}delete x.privacy;}return x;}
 </script></head>`);

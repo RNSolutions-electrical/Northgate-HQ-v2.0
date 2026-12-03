@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ClerkProvider } from '@clerk/clerk-react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
@@ -29,7 +29,13 @@ const basename =
     ? normalizedBasePath
     : undefined;
 
-const router = createBrowserRouter([{ path: '*', element: <App /> }], { basename });
+const Wall = lazy(() => import('./modules/daybook/DaybookWall.jsx'));
+const routes = [{ path: '*', element: <App /> }];
+if (appEnvironment === 'staging') routes.unshift({
+  path: '/daybook/wall',
+  element: <Suspense fallback={<p>Opening Daybook Wall View…</p>}><Wall /></Suspense>,
+});
+const router = createBrowserRouter(routes, { basename });
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
