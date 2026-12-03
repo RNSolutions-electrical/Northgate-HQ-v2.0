@@ -2,14 +2,15 @@ import React, {useEffect,useState} from 'react';
 import {cataloguePayload,laborHoursPerUnit,vendorAverage} from '../../../lib/materialCatalogueDetails.mjs';
 import {suggestCatalogueCode} from '../../../lib/catalogueCodeSuggestion.mjs';
 
-export default function CatalogueMaterialForm({line={},material,busy,error,onSave,readOnly=false,catalogueItems=[],formId,externalSave=false,stockReview=true,onReviewRequestedChange}) {
- const unit=material?.unit_of_measure||material?.unit||line.unit||'EA';
+export default function CatalogueMaterialForm({line={},material,copyFrom,busy,error,onSave,readOnly=false,catalogueItems=[],formId,externalSave=false,stockReview=true,onReviewRequestedChange}) {
+ const source=material??copyFrom;
+ const unit=source?.unit_of_measure||source?.unit||line.unit||'EA';
  const [values,setValues]=useState(()=>({
-  name:material?.name||line.name||'',material_code:material?.catalogue_draft?'':material?.material_code||'',unit,
+  name:copyFrom?(String(copyFrom.name||'').slice(0,493)+' (copy)'):material?.name||line.name||'',material_code:material?.catalogue_draft?'':material?.material_code||'',unit,
   price:material?material.estimating_price_per_unit??'':line.price??'',
   aliases:(material?.item_aliases||[]).filter(a=>!a.archived_at).map(a=>a.alias).join('\n'),
-  vendor_prices:material?.vendor_prices||[],catalogue_notes:material?.catalogue_notes||'',
-  neca_labor:material?.neca_labor_input||{hours:material?.labor_rate_hrs??material?.hours??line.hours??'',per:1,unit,units_per_catalogue_unit:1,reference:''},
+  vendor_prices:material?.vendor_prices||[],catalogue_notes:source?.catalogue_notes||'',
+  neca_labor:source?.neca_labor_input||{hours:source?.labor_rate_hrs??source?.hours??line.hours??'',per:1,unit,units_per_catalogue_unit:1,reference:''},
   stock:{in_stock:false,quantity:'',storage_unit:'',shelf:'',bay:'',bin:''},
  }));
  const [validation,setValidation]=useState('');

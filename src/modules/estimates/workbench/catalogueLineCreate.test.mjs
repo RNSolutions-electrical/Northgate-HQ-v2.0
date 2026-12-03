@@ -37,7 +37,7 @@ test('Default editor routes writes through the existing permission-checked save 
  const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
  assert.match(read('./BlankSlateEditor.jsx'),/canEditCatalog&&onCatalogueMaterial&&!line.catalogueId/);
  assert.match(read('./WorkbenchRoute.jsx'),/!permissions.canEditCatalog\|\|personalMode/);
- assert.match(read('./WorkbenchRoute.jsx'),/db.rpc\('save_full_material_catalogue'/);
+ assert.match(read('./WorkbenchRoute.jsx'),/db\.rpc\(saveRpc,/);
  assert.match(read('./WorkbenchRoute.jsx'),/setCatalogue\(\[\.\.\.catalogue.filter\(item=>item.id!==saved.id\),saved\]\)/);
  assert.doesNotMatch(read('./CatalogueLineCreate.jsx'),/\.rpc\(/);
 });

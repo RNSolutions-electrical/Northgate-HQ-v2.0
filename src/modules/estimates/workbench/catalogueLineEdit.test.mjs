@@ -36,5 +36,5 @@ test('explicit hours refresh clears only labor override bookkeeping',()=>{
 
 test('catalogue save returns refreshed row after alias-trigger timestamp changes',()=>{
  const source=readFileSync(new URL('./WorkbenchRoute.jsx',import.meta.url),'utf8');
- assert.match(source,/setCatalogue\(fresh\);return fresh.find\(item=>item.id===saved.id\)\|\|saved/);
+ assert.match(source,/setCatalogue\(fresh\);renderCatalogue\(v=>v\+1\);return fresh.find\(item=>item.id===saved.id\)\|\|saved/);
 });

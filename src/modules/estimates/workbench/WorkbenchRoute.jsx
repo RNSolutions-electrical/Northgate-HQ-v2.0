@@ -1,4 +1,5 @@
-import {canEditEstimatorMaterial,prepareEstimatorCatalogueEdit} from './estimatorCatalogueEdit.mjs';
+import {saveCatalogueVisibility} from './catalogueVisibility.mjs';
+import {canEditEstimatorMaterial,prepareEstimatorCatalogueEdit,prepareEstimatorCatalogueCreate,editableCatalogueDepartments,canArchiveEstimatorMaterial} from './estimatorCatalogueEdit.mjs';
 import RibbonGlyph from './RibbonGlyph.jsx';
 import EstimatorRibbon,{workspaceFavoriteCommands} from './EstimatorRibbon.jsx';
 import DrawingAssemblyActions from './DrawingAssemblyActions.jsx';
@@ -419,23 +420,26 @@ export default function WorkbenchRoute({libraryOnly=false}){
   return()=>{valid=false;};
  },[selected?.estimate_id,handoffs,client]);
  const catalogueRequest=useRef(null);
- async function catalogueSave(line,material,values){
+ const [,renderCatalogue]=useState(0);
+ async function catalogueSave(line,material,values,targetDivision=division){
   const actor=recipeActor.current;
   if(!permissions.canEditCatalog||personalMode)throw Error('Catalogue editing is unavailable.');
   const db=await client();
   if(!recipeMounted.current||recipeActor.current!==actor)throw Error('Estimate account changed.');
-  const input={p_item_id:material?.id||line.catalogueCandidateId||null,p_division:division,p_values:values,p_expected_updated_at:material?.updated_at||null};
+  const input={p_item_id:material?.id||line.catalogueCandidateId||null,p_division:targetDivision,p_values:values,p_expected_updated_at:material?.updated_at||null};
   const key=JSON.stringify(input);if(catalogueRequest.current?.key!==key)catalogueRequest.current={key,id:crypto.randomUUID()};
-  const response=await db.rpc('save_full_material_catalogue',{...input,p_request_id:catalogueRequest.current.id});
+  const saveRpc=material?.updated_at===null?'update_existing_catalogue_material':'save_full_material_catalogue';
+  const response=await db.rpc(saveRpc,{...input,p_request_id:catalogueRequest.current.id});
   if(response.error)throw response.error;
   if(!recipeMounted.current||recipeActor.current!==actor)throw Error('Estimate account changed.');
   const saved=catalogueMaterial(response.data.item);
   catalogueRequest.current=null;
   if(!material&&line.catalogueCandidateId){
    setCatalogue([...catalogue.filter(item=>item.id!==saved.id),saved]);
+   renderCatalogue(v=>v+1);
    return saved;
   }
-  try{const fresh=await loadCatalogue(db);setCatalogue(fresh);return fresh.find(item=>item.id===saved.id)||saved;}catch{setError('Material saved. Refresh catalogue before another shared edit.');}
+  try{const fresh=await loadCatalogue(db);setCatalogue(fresh);renderCatalogue(v=>v+1);return fresh.find(item=>item.id===saved.id)||saved;}catch{setError('Material saved. Refresh catalogue before another shared edit.');}
   return saved;
  }
  async function archiveAssembly(item,reason){
@@ -753,8 +757,27 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const openPackages=()=>betaAvailable?navigate(drawingsPath,{state:location.state}):setPackageKey(selected.estimate_id);
   const packageAction={id:'packages',label:'Open estimate packages',onClick:openPackages};
   const createItemAction={id:'new-work',label:'Add work item',disabled:!permissions.canEstimate||officialPending||officialApproved,onClick:()=>drawingEditorRef.current?.openNewWork()};
+  const departments=editableCatalogueDepartments(permissions,personalMode);
+  const canArchiveMaterial=material=>canArchiveEstimatorMaterial(permissions,personalMode,material,division);
   const catalogueEditing=permissions.canEditCatalog&&!personalMode?{
    canEditMaterial:material=>canEditEstimatorMaterial(permissions,personalMode,material,division),
+   catalogueManagement:{
+    departments,defaultDepartment:division,canArchive:canArchiveMaterial,
+    onCreate:async(id,department,values)=>{
+     if(!departments.includes(department))throw Error('Catalogue creation is not permitted in that department.');
+     return catalogueSave({catalogueCandidateId:id},null,prepareEstimatorCatalogueCreate(values),department);
+    },
+    onVisibility:async(material,enabled,reason)=>{
+     if(!canArchiveMaterial(material))throw Error('Archive permission is required for this material.');
+     const current=()=>recipeMounted.current&&recipeActor.current===recipeActorId;
+     const db=await sharedClient();
+     if(!current())throw Error('Estimate account changed.');
+     const saved=catalogueMaterial(await saveCatalogueVisibility(db,material,enabled,reason));
+     if(!current())throw Error('Estimate account changed.');
+     setCatalogue([...catalogue.filter(item=>item.id!==saved.id),...(enabled?[saved]:[])]);
+     renderCatalogue(v=>v+1);return saved;
+    }
+   },
    onEditMaterial:async(material,values)=>{
     if(!canEditEstimatorMaterial(permissions,personalMode,material,division))throw Error('Catalogue editing is unavailable for this item.');
     return catalogueSave({},material,prepareEstimatorCatalogueEdit(material,values));

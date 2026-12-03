@@ -24,12 +24,12 @@ test('catalogue edits keep the unit, never request stock changes, and retain leg
 test('all estimator catalogues use the same permission-checked audited save with an expected version and no estimate write',()=>{
  const read=name=>readFileSync(new URL(name,import.meta.url),'utf8');
  const route=read('./WorkbenchRoute.jsx'),ui=read('./EstimatorMaterialCatalogue.jsx');
- assert.match(ui,/canEdit\(material\)&&<button/);
+ assert.match(ui,/canEdit\(material\)&&<div className="catalogue-row-actions"/);
  assert.match(ui,/stockReview=\{false\}/);
  assert.match(route,/if\(!canEditEstimatorMaterial\(permissions,personalMode,material,division\)\)throw/);
  assert.match(route,/catalogueSave\(\{\},material,prepareEstimatorCatalogueEdit\(material,values\)\)/);
  assert.match(route,/p_expected_updated_at:material\?\.updated_at/);
- assert.match(route,/db\.rpc\('save_full_material_catalogue'/);
+ assert.match(route,/db\.rpc\(saveRpc,/);
  assert.match(route,/workspaceNav\(\)\} actorId=\{permissions\.userId\} catalogue=\{catalogue\} \{\.\.\.catalogueEditing\}/);
  assert.match(route,/workspaceNav\('assemblies'\)\} actorId=\{permissions\.userId\} catalogue=\{catalogue\} \{\.\.\.catalogueEditing\}/);
  assert.match(read('./EstimatePackageDialog.jsx'),/catalogueEditing=\{catalogueEditing\}/);
@@ -38,4 +38,20 @@ test('all estimator catalogues use the same permission-checked audited save with
  assert.match(sql,/current_user_can_edit_division\(coalesce\(previous\.division,p_division\),'can_edit_catalog'\) IS NOT TRUE/);
  assert.match(sql,/previous.updated_at IS DISTINCT FROM p_expected_updated_at/);
  assert.match(sql,/INSERT INTO public\.change_logs/);
+});
+
+test('permitted users can edit legacy unresolved catalogue items without a version',()=>{
+ const legacy={...material,updated_at:null,price:null,hours:null};
+ const manager={role:'Manager',canEditCatalog:true};
+ assert.equal(canEditEstimatorMaterial(manager,false,legacy,'Electrical'),true);
+ assert.deepEqual(prepareEstimatorCatalogueEdit(legacy,{unit:'EA',price:'',neca_labor:{hours:''}}),{unit:'EA',price:'',neca_labor:{hours:''},stock:{}});
+ assert.equal(canEditEstimatorMaterial({...manager,canEditCatalog:false},false,legacy,'Electrical'),false);
+ assert.throws(()=>prepareEstimatorCatalogueEdit({...legacy,unit_of_measure:null},{unit:'EA'}),/missing its catalogue unit/);
+ const migration=readFileSync(new URL('../../../../supabase/migrations/20261203184700_edit_unversioned_catalogue_material.sql',import.meta.url),'utf8');
+ assert.match(migration,/FOR UPDATE;[\s\S]+IF NOT FOUND OR public.current_user_can_edit_division/);
+ assert.match(migration,/RETURN public.save_full_material_catalogue/);
+ assert.match(migration,/can_archive_records/);
+ assert.match(migration,/prior.updated_at IS DISTINCT FROM p_expected_updated_at/);
+ assert.match(migration,/belongs to a saved assembly/);
+ assert.doesNotMatch(migration,/DELETE FROM public.items/);
 });

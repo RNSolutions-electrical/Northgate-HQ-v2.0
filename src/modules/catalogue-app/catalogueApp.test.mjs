@@ -30,8 +30,8 @@ test('catalogue routes remain signed in, fail closed and use the same write perm
  const app=read('../../App.jsx'),workspace=read('./CatalogueWorkspace.jsx'),main=read('../../main.jsx');
  assert.match(app,/<SignedIn>[\s\S]+path=\{catalogueAppRoute\}/);
  assert.match(workspace,/!canEdit\(material\)/);
- assert.match(workspace,/p_expected_updated_at:material.updated_at/);
- assert.match(workspace,/rpc\('save_full_material_catalogue'/);
+ assert.match(workspace,/p_expected_updated_at:material\?\.updated_at\?\?null/);
+ assert.match(workspace,/rpc\(saveRpc,/);
  assert.match(workspace,/<EstimatorMaterialCatalogue embedded/);
  assert.match(main,/isCatalogueAppRoute\(window.location.pathname\)/);
  assert.match(main,/__hqCatalogueInstallPrompt=event/);

@@ -35,3 +35,5 @@
 .estimator-catalogue-edit label{display:grid;gap:.25rem;min-width:0}
 .estimator-catalogue-edit :is(input,select,textarea){box-sizing:border-box;width:100%;min-width:0}
 .estimator-catalogue-edit .catalogue-vendor-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:.5rem;align-items:end}
+.catalogue-row-actions{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.35rem;font-weight:400}
+.estimator-catalogue-edit>label{margin:0 0 .65rem;max-width:25rem}

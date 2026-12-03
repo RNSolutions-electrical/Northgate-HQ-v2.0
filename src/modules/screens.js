@@ -20,6 +20,7 @@ const SilasWorkspace = lazy(() => import('./silas/SilasWorkspace.jsx').then(m =>
 const ToolsWorkspace = lazy(() => import('./tools/ToolsWorkspace.jsx').then(m => ({ default: m.ToolsWorkspace })));
 const VehiclesWorkspace = lazy(() => import('./vehicles/VehiclesWorkspace.jsx').then(m => ({ default: m.VehiclesWorkspace })));
 const HqTimeWorkspace = lazy(() => import('./hq-time/HqTimeWorkspace.jsx').then(m => ({ default: m.HqTimeWorkspace })));
+const InstallWorkspace = lazy(() => import('./install/InstallWorkspace.jsx'));
 const EosWorkspace = lazy(() => import('./eos/EosWorkspace.jsx').then(m => ({ default: m.EosWorkspace })));
 
 export const MODULE_SCREENS = {
@@ -36,6 +37,7 @@ export const MODULE_SCREENS = {
   employees: EmployeesWorkspace,
   estimates: EstimatesWorkspace,
   inventory: InventoryWorkspace,
+  install: InstallWorkspace,
   jobs: JobsWorkspace,
   reports: ReportsWorkspace,
   'panel-directory': PanelDirectoryWorkspace,

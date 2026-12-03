@@ -5,7 +5,8 @@ import {createSupabaseClient} from '../../services/supabaseClient.js';
 import {getSupabaseAccessToken} from '../../services/clerkToken.js';
 import {bindTokenToActor} from '../dwelling-load/sessionSafety.js';
 import {loadCatalogue,catalogueMaterial} from '../estimates/workbench/catalogueService.js';
-import {canEditEstimatorMaterial,prepareEstimatorCatalogueEdit} from '../estimates/workbench/estimatorCatalogueEdit.mjs';
+import {saveCatalogueVisibility} from '../estimates/workbench/catalogueVisibility.mjs';
+import {canEditEstimatorMaterial,prepareEstimatorCatalogueEdit,prepareEstimatorCatalogueCreate,editableCatalogueDepartments,canArchiveEstimatorMaterial} from '../estimates/workbench/estimatorCatalogueEdit.mjs';
 import EstimatorMaterialCatalogue from '../estimates/workbench/EstimatorMaterialCatalogue.jsx';
 import EstimatorRibbon from '../estimates/workbench/EstimatorRibbon.jsx';
 import RibbonGlyph from '../estimates/workbench/RibbonGlyph.jsx';
@@ -55,23 +56,37 @@ function CatalogueBody({permissions,actor,getToken}){
  }
  useEffect(()=>{live.current=true;void refresh();return()=>{live.current=false;generation.current++;};},[actor,getToken]);
  const canEdit=material=>canEditEstimatorMaterial(permissions,false,material,permissions.division);
- async function save(material,values){
-  if(!canEdit(material)||working.current)throw Error('This catalogue item cannot be edited right now.');
+ const departments=editableCatalogueDepartments(permissions);
+ const canArchive=material=>canArchiveEstimatorMaterial(permissions,false,material,permissions.division);
+ async function save(material,values,newId=null,department=null){
+  if((material?!canEdit(material):!departments.includes(department)||!newId)||working.current)throw Error('This catalogue item cannot be edited right now.');
   working.current=true;setSaving(true);
   try{
    const db=await authorizedClient(()=>live.current);
-   const input={p_item_id:material.id,p_division:material.division||permissions.division,p_expected_updated_at:material.updated_at,p_values:prepareEstimatorCatalogueEdit(material,values)};
+   const input={p_item_id:material?.id||newId,p_division:material?.division||department||permissions.division,p_expected_updated_at:material?.updated_at??null,p_values:material?prepareEstimatorCatalogueEdit(material,values):prepareEstimatorCatalogueCreate(values)};
    const key=JSON.stringify(input);
    if(saveRequest.current?.key!==key)saveRequest.current={key,id:crypto.randomUUID()};
-   const {data,error}=await db.rpc('save_full_material_catalogue',{...input,p_request_id:saveRequest.current.id});
+   const saveRpc=material?.updated_at===null?'update_existing_catalogue_material':'save_full_material_catalogue';
+   const {data,error}=await db.rpc(saveRpc,{...input,p_request_id:saveRequest.current.id});
    if(error)throw error;
    if(!live.current)throw Error('The catalogue session changed. Open it again to see the current item.');
    const saved=catalogueMaterial(data.item);
    saveRequest.current=null;
-   setRows(current=>current.map(row=>row.id===saved.id?saved:row));
+   setRows(current=>[...current.filter(row=>row.id!==saved.id),saved]);
    return saved;
   }finally{working.current=false;if(live.current)setSaving(false);}
  }
+ async function visibility(material,enabled,reason){
+  if(!canArchive(material)||working.current)throw Error('Archive permission is required for this material.');
+  working.current=true;setSaving(true);
+  try{
+   const db=await authorizedClient(()=>live.current);
+   const saved=catalogueMaterial(await saveCatalogueVisibility(db,material,enabled,reason));
+   if(!live.current)throw Error('The catalogue session changed. Open it again to see the current item.');
+   setRows(current=>[...current.filter(row=>row.id!==saved.id),...(enabled?[saved]:[])]);return saved;
+  }finally{working.current=false;if(live.current)setSaving(false);}
+ }
+ const catalogueManagement={departments,defaultDepartment:permissions.division,canArchive,onVisibility:visibility,onCreate:(id,department,values)=>save(null,values,id,department)};
  const actions=[
   {id:'refresh',label:'Refresh catalogue',disabled:loading||saving,onClick:refresh},
   {id:'standard-catalogue',label:'Standard Catalog',pressed:view==='standard',onClick:()=>setView('standard')},
@@ -85,7 +100,7 @@ function CatalogueBody({permissions,actor,getToken}){
   ]}/>
   {loading&&<p role="status">Loading catalogue…</p>}{error&&<p role="alert">{error}</p>}
   {(!loading||rows.length>0)&&(!error||rows.length>0)&&<EstimatorMaterialCatalogue embedded catalogue={rows}
-   initialView={view} requestedView={view} onViewChange={setView} canEditMaterial={canEdit} onEditMaterial={permissions.canEditCatalog?save:undefined}/>}
+   initialView={view} requestedView={view} onViewChange={setView} canEditMaterial={canEdit} catalogueManagement={catalogueManagement} onEditMaterial={permissions.canEditCatalog?save:undefined}/>}
  </main>;
 }
 

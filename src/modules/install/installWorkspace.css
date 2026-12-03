@@ -1,0 +1,6 @@
+.hq-install-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:.85rem;list-style:none;margin:1rem 0;padding:0}
+.hq-install-grid>li{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:start;gap:.75rem;padding:1rem;border:1px solid #d4deea;border-radius:.55rem;background:#fff;color:#203448}
+.hq-install-grid img{border-radius:.55rem}
+.hq-install-grid h3{margin:0;font-size:1.05rem}
+.hq-install-grid p{margin:.35rem 0 .7rem;overflow-wrap:anywhere}
+.hq-install-grid .hq-install-detail{color:#53667a;font-size:.83rem;margin-bottom:0}

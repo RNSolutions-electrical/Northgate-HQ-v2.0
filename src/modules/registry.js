@@ -15,6 +15,7 @@ import {
   Target,
   Puzzle,
   Clock3,
+  Download,
 } from 'lucide-react';
 
 /**
@@ -50,6 +51,7 @@ export const MODULES = [
     description: 'Developer-accessible record of HQ work and optional focused-time estimates.' },
   {key:'afc',path:'/afc',label:'Available Fault Current',icon:Calculator,requiresAddon:'available_fault_current',status:'live',description:'Shared fault-current studies, reviewed reports and equipment labels.'},
   {key:'electrical-inspections',path:'/electrical-inspections',label:'Electrical Systems Health Inspection',icon:PanelTop,requiresAddon:'electrical_inspection',status:'live',description:'Equipment observations, findings and issued inspection reports.'},
+  {key:'install',path:'/install',label:'Install',icon:Download,requiresAny:['canEstimate','canEditCatalog'],status:'live'},
   {key:'add-on-tools',path:'/add-on-tools',label:'Add-On Tools',icon:Puzzle,status:'live'},
   {
     key: 'dashboard',
@@ -191,6 +193,7 @@ export function permittedModules(permissions) {
 /** Presentation groups only: routes and permission gates remain on MODULES. */
 export const NAVIGATION_GROUPS = [
   { key: 'dashboard', moduleKey: 'dashboard' },
+  { key: 'install', moduleKey: 'install' },
   { key: 'inventory', label: 'Inventory', icon: Boxes, moduleKeys: ['inventory', 'tools'] },
   { key: 'jobs', label: 'Jobs', icon: BriefcaseBusiness, moduleKeys: ['jobs'] },
   { key: 'estimates', label: 'Estimates', icon: Calculator, moduleKeys: ['estimates'] },
