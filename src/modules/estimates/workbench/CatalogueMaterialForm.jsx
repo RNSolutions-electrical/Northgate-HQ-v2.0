@@ -2,7 +2,7 @@ import React, {useEffect,useState} from 'react';
 import {cataloguePayload,laborHoursPerUnit,vendorAverage} from '../../../lib/materialCatalogueDetails.mjs';
 import {suggestCatalogueCode} from '../../../lib/catalogueCodeSuggestion.mjs';
 
-export default function CatalogueMaterialForm({line={},material,busy,error,onSave,readOnly=false,catalogueItems=[],formId,externalSave=false,onReviewRequestedChange}) {
+export default function CatalogueMaterialForm({line={},material,busy,error,onSave,readOnly=false,catalogueItems=[],formId,externalSave=false,stockReview=true,onReviewRequestedChange}) {
  const unit=material?.unit_of_measure||material?.unit||line.unit||'EA';
  const [values,setValues]=useState(()=>({
   name:material?.name||line.name||'',material_code:material?.catalogue_draft?'':material?.material_code||'',unit,
@@ -69,12 +69,12 @@ export default function CatalogueMaterialForm({line={},material,busy,error,onSav
    <p className="wide" role="status">Calculated labor: <strong>{hours==null?'Not set':`${Number(hours.toFixed(8))} hours / ${values.unit}`}</strong>. M means 1,000 of the stated labor unit. Enter rates from your source; no reference rates are supplied.</p>
    <label className="wide">Notes<textarea rows={4} maxLength={10000} value={values.catalogue_notes} onChange={e=>update({catalogue_notes:e.target.value})}/></label>
   </fieldset>
-  <fieldset disabled={busy||readOnly} className="resource-fields"><legend>Optional stock review</legend>
+  {stockReview&&<fieldset disabled={busy||readOnly} className="resource-fields"><legend>Optional stock review</legend>
    <label className="wide catalogue-checkbox"><input type="checkbox" checked={values.stock.in_stock} onChange={e=>stock({in_stock:e.target.checked})}/> We have this material in stock</label>
    <label>Suggested quantity (optional)<input type="number" min="0" step="any" value={values.stock.quantity} onChange={e=>stock({quantity:e.target.value})}/></label>
    {['storage_unit','shelf','bay','bin'].map(key=><label key={key}>{key==='storage_unit'?'Storage unit':key[0].toUpperCase()+key.slice(1)} (optional)<input maxLength={160} value={values.stock[key]} onChange={e=>stock({[key]:e.target.value})}/></label>)}
    <p className="wide">{reviewRequested?'Saving will send a stock review request. The reviewer confirms the bin and actual total count before on-hand inventory changes.':'Enter any known location or check “in stock” to request inventory review.'}</p>
-  </fieldset>
+  </fieldset>}
   {!readOnly&&!externalSave&&<div className="dialog-actions"><button className="primary primary-button" disabled={busy}>{busy?'Saving…':reviewRequested?'Save catalogue & request stock review':'Save catalogue material'}</button></div>}
  </form>;
 }

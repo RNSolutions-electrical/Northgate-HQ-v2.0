@@ -12,7 +12,7 @@ export function workspaceFavoriteCommands(workspace,role){
 }
 
 export default function EstimatorRibbon({actorId,preferences:sharedPreferences,setPreferences:setSharedPreferences,
- drawingSettings=false,tabs=[],actions=[],catalogue,onUseMaterial,itemLabel,children,workspaceNavigation}){
+ drawingSettings=false,tabs=[],actions=[],catalogue,onUseMaterial,canEditMaterial,onEditMaterial,itemLabel,children,workspaceNavigation}){
  const [localPreferences,setLocalPreferences]=useDrawingCoveragePreferences(sharedPreferences?null:actorId);
  const preferences=sharedPreferences||localPreferences,setPreferences=setSharedPreferences||setLocalPreferences;
  const [catalogueView,setCatalogueView]=useState(null);
@@ -38,6 +38,6 @@ export default function EstimatorRibbon({actorId,preferences:sharedPreferences,s
    tabs={available} actions={[...actions,...catalogueActions]} fallback={fallback} initialTab="files"/>
   {children}
   {catalogueView&&<EstimatorMaterialCatalogue catalogue={catalogue} initialView={catalogueView} itemLabel={itemLabel}
-   onClose={()=>setCatalogueView(null)} onUse={onUseMaterial}/>}
+   onClose={()=>setCatalogueView(null)} onUse={onUseMaterial} canEditMaterial={canEditMaterial} onEditMaterial={onEditMaterial}/>}
  </>;
 }

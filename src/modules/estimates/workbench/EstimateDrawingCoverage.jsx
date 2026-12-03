@@ -63,7 +63,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={selected?'#1479f5':c} strokeOpacity={selected ? .8 : .38} strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspaceActions,actorId,client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,workspaceNavigation,pageView=false,modern=true}){
+export default function EstimateDrawingCoverage({assemblyTools,catalogue,catalogueEditing,workspaceActions,actorId,client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,workspaceNavigation,pageView=false,modern=true}){
  const [preferences,setPreferences]=useDrawingCoveragePreferences(actorId);
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
@@ -701,7 +701,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
    <h2 id="estimate-package-title">Drawings</h2>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
   </div>}
-  {modern?<EstimatorRibbon drawingSettings workspaceNavigation={workspaceNavigation} preferences={preferences} setPreferences={setPreferences} tabs={tabs} catalogue={catalogue}
+  {modern?<EstimatorRibbon drawingSettings workspaceNavigation={workspaceNavigation} preferences={preferences} setPreferences={setPreferences} tabs={tabs} catalogue={catalogue} {...catalogueEditing}
    actions={[...modeActions,fitAction,undoAction,redoAction,selectItemAction,totalAction,...ribbonSaveCommands]}/>
    :<>{workspaceNavigation&&<div className="estimator-workspace-navigation">{workspaceNavigation}</div>}{fileControls}{editControls}{viewControls}
     {assemblyTools&&<details className="coverage-assembly-fallback"><summary>Assemblies</summary>{tabs.at(-1).content}</details>}</>}

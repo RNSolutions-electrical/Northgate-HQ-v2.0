@@ -20,3 +20,9 @@
 .estimator-catalogue-results tbody th{min-width:12ch}
 .estimator-catalogue-pagination{margin-block-start:.65rem;justify-content:center}
 .estimator-catalogue-sr-only{position:absolute;inline-size:1px;block-size:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.estimator-catalogue-edit-actions{display:flex;gap:.45rem;flex-wrap:wrap}
+.estimator-catalogue-edit .resource-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));gap:.5rem .8rem;margin:.75rem 0;padding:.7rem;min-width:0;border:1px solid #d2deea;border-radius:.35rem}
+.estimator-catalogue-edit .wide{grid-column:1/-1}
+.estimator-catalogue-edit label{display:grid;gap:.25rem;min-width:0}
+.estimator-catalogue-edit :is(input,select,textarea){box-sizing:border-box;width:100%;min-width:0}
+.estimator-catalogue-edit .catalogue-vendor-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(9rem,100%),1fr));gap:.5rem;align-items:end}
