@@ -119,3 +119,17 @@ test('production Assemblies and Drawings launch the matching panel and never sil
  assert.match(route,/const editor=betaAvailable&&<Suspense/);
  assert.match(route,/createDraft=\{import.meta.env.VITE_APP_ENV==='staging'\?createBetaDraft:undefined\}/);
 });
+
+test('blue suite icon changes the artwork without changing the estimator install identity',()=>{
+ const prod=estimatorManifestFor('production');
+ assert.equal(prod.manifest.id,'/northgate/estimates/?estimatorApp=1');
+ assert.equal(prod.manifest.start_url,'/northgate/estimates/?division=Electrical&estimatorApp=1');
+ assert.equal(prod.favicon,'/northgate/estimator-app/favicon.svg');
+ assert.equal(estimatorManifestFor('staging').favicon,'/estimator-app/favicon.svg');
+ const svg=readFileSync(new URL('./estimator-icon.svg',import.meta.url),'utf8');
+ assert.match(svg,/viewBox="0 0 192 192"/);
+ for(const n of [192,512]){
+  const png=readFileSync(new URL('./estimator-blue-'+n+'.png',import.meta.url));
+  assert.equal(png.readUInt32BE(16),n);assert.equal(png.readUInt32BE(20),n);
+ }
+});

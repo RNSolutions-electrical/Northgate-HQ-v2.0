@@ -1,4 +1,4 @@
-import {catalogueAppAvailable,catalogueAppRoute} from './modules/catalogue-app/catalogueApp.mjs';
+import {catalogueAppAvailable,catalogueAppName,catalogueAppRoute} from './modules/catalogue-app/catalogueApp.mjs';
 import { WorkspaceLoading } from './components/ui/WorkspaceLoading.jsx';
 import { ClerkLoading, SignedIn, SignedOut, RedirectToSignIn } from '@clerk/clerk-react';
 import { Navigate, Route, Routes } from 'react-router-dom';
@@ -23,7 +23,7 @@ export default function App() {
       <ClerkLoading><WorkspaceLoading label="Checking sign-in…" centered /></ClerkLoading>
       <SignedIn>
         <Routes>
-          {catalogueAppAvailable(import.meta.env.VITE_APP_ENV||'production')&&<Route path={catalogueAppRoute} element={<Suspense fallback={<WorkspaceLoading label="Opening Material Catalogue…" />}><CatalogueWorkspace /></Suspense>} />}
+          {catalogueAppAvailable(import.meta.env.VITE_APP_ENV||'production')&&<Route path={catalogueAppRoute} element={<Suspense fallback={<WorkspaceLoading label={'Opening '+catalogueAppName+'…'} />}><CatalogueWorkspace /></Suspense>} />}
           <Route element={<AppLayout />}>
             <Route path="/estimates">
               <Route path="assemblies" element={<Suspense fallback={<WorkspaceLoading label="Opening Assemblies…" />}><WorkbenchRoute libraryOnly /></Suspense>} />

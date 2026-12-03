@@ -9,8 +9,12 @@ export function EstimatorInstall(){
  useEffect(()=>{
   const listener=e=>{e.preventDefault();window.__hqEstimatorInstallPrompt=e;setPrompt(e);};
   const done=()=>{window.__hqEstimatorInstallPrompt=null;setPrompt(null);setHelp(false);};
+  const {manifestPath,favicon}=estimatorManifestFor(import.meta.env.VITE_APP_ENV||'production');
   if(!document.querySelector('link[data-estimator-manifest]')){
-   const l=document.createElement('link');l.rel='manifest';l.href=estimatorManifestFor(import.meta.env.VITE_APP_ENV||'production').manifestPath;l.dataset.estimatorManifest='';document.head.append(l);
+   const l=document.createElement('link');l.rel='manifest';l.href=manifestPath;l.dataset.estimatorManifest='';document.head.append(l);
+  }
+  if(!document.querySelector('link[data-estimator-favicon]')){
+   const icon=document.createElement('link');icon.rel='icon';icon.type='image/svg+xml';icon.href=favicon;icon.dataset.estimatorFavicon='';document.head.append(icon);
   }
   window.addEventListener('beforeinstallprompt',listener);window.addEventListener('appinstalled',done);
   return()=>{window.removeEventListener('beforeinstallprompt',listener);window.removeEventListener('appinstalled',done);};

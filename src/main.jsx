@@ -16,10 +16,10 @@ const appEnvironment = validateRuntimeEnvironment(import.meta.env, import.meta.e
 
 if (appEnvironment === 'staging') document.title = '[STAGING] Northgate HQ';
 if (estimatorWebAvailable(appEnvironment,import.meta.env.VITE_ELECTRICAL_BETA)&&/^\/(?:northgate\/)?estimates(?:\/|$)/.test(window.location.pathname)){
-  const {manifestPath,manifest}=estimatorManifestFor(appEnvironment);
+  const {manifestPath,favicon}=estimatorManifestFor(appEnvironment);
   const link=document.createElement('link');link.rel='manifest';link.href=manifestPath;
   link.dataset.estimatorManifest='';document.head.append(link);
-  const icon=document.createElement('link');icon.rel='icon';icon.type='image/png';icon.href=manifest.icons[0].src;document.head.append(icon);
+  const icon=document.createElement('link');icon.rel='icon';icon.type='image/svg+xml';icon.href=favicon;icon.dataset.estimatorFavicon='';document.head.append(icon);
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();window.__hqEstimatorInstallPrompt=event;});
 }
 

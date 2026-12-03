@@ -11,7 +11,7 @@ import {canEditEstimatorMaterial,prepareEstimatorCatalogueEdit,prepareEstimatorC
 import EstimatorMaterialCatalogue from '../estimates/workbench/EstimatorMaterialCatalogue.jsx';
 import EstimatorRibbon from '../estimates/workbench/EstimatorRibbon.jsx';
 import RibbonGlyph from '../estimates/workbench/RibbonGlyph.jsx';
-import {canOpenCatalogueApp,canOpenCatalogueAssemblyLibrary,catalogueAppView,catalogueAppViewUrl,catalogueManifestFor} from './catalogueApp.mjs';
+import {catalogueAppName,canOpenCatalogueApp,canOpenCatalogueAssemblyLibrary,catalogueAppView,catalogueAppViewUrl,catalogueManifestFor} from './catalogueApp.mjs';
 import {WorkspaceLoading} from '../../components/ui/WorkspaceLoading.jsx';
 import './catalogueWorkspace.css';
 
@@ -34,13 +34,13 @@ function CatalogueInstall(){
   if(!prompt){setHelp(v=>!v);return;}
   window.__hqCatalogueInstallPrompt=null;setPending(true);
   try{await prompt.prompt();}catch{setHelp(true);}finally{setPending(false);}
- }}><RibbonGlyph id="install"/>Install Catalogue App</button>
- {help&&<p>In Edge or Chrome, open the browser’s app installation menu while on this Catalogue page. The app uses your HQ sign-in and requires internet.</p>}</div>;
+ }}><RibbonGlyph id="install"/>Install {catalogueAppName}</button>
+ {help&&<p>In Edge or Chrome, open the browser’s app installation menu while on this libraries page. The app uses your HQ sign-in and requires internet.</p>}</div>;
 }
 
-function CatalogueBody({permissions,actor,getToken}){
+export function CatalogueBody({permissions,actor,getToken}){
  const [rows,setRows]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState(''),[view,setView]=useState('standard');
- const [editing,setEditing]=useState(false);
+ const [editing,setEditing]=useState(false),[saving,setSaving]=useState(false);
  const blocker=useBlocker(({currentLocation,nextLocation})=>{
   if(currentLocation.pathname===nextLocation.pathname&&currentLocation.search===nextLocation.search)return false;
   if(saving)return true;
@@ -48,7 +48,7 @@ function CatalogueBody({permissions,actor,getToken}){
  });
  useEffect(()=>{if(blocker.state==='blocked')blocker.reset();},[blocker]);
  useEffect(()=>{if(!editing&&!saving)return;const warn=event=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[editing,saving]);
- const live=useRef(false),generation=useRef(0),saveRequest=useRef(null),working=useRef(false),[saving,setSaving]=useState(false);
+ const live=useRef(false),generation=useRef(0),saveRequest=useRef(null),working=useRef(false);
  async function authorizedClient(valid){
   if(!valid())throw Error('The catalogue session changed. Open the Catalogue again.');
   const token=await getSupabaseAccessToken(bindTokenToActor(getToken,actor,valid));
@@ -116,13 +116,13 @@ function CatalogueBody({permissions,actor,getToken}){
 export default function CatalogueWorkspace(){
  const permissions=usePermissions(),{userId,getToken}=useAuth(),location=useLocation();
  if(permissions.isLoading)return <WorkspaceLoading centered label="Checking your catalogue access…"/>;
- if(permissions.error||!userId||!canOpenCatalogueApp(permissions))return <main className="hq-catalogue-workspace"><h1>Material Catalogue</h1><p role="alert">Your account does not have access to this catalogue.</p><a href={hqRoot}>Return to HQ</a></main>;
+ if(permissions.error||!userId||!canOpenCatalogueApp(permissions))return <main className="hq-catalogue-workspace"><h1>{catalogueAppName}</h1><p role="alert">Your account does not have access to this catalogue.</p><a href={hqRoot}>Return to HQ</a></main>;
  const view=catalogueAppView(location.search),canUseAssemblies=canOpenCatalogueAssemblyLibrary(permissions);
  const materialsHref=catalogueAppViewUrl(location.search,'materials');
  const assembliesHref=catalogueAppViewUrl(location.search,'assemblies');
  const division=new URLSearchParams(location.search).get('division')||permissions.division||'';
  return <main className="hq-catalogue-workspace">
-  <header className="hq-catalogue-header"><div><h1>Material Catalogue</h1><p>{environment==='staging'?'STAGING · Test catalogue only':'Northgate HQ · Shared estimating library'}</p></div><UserButton/></header>
+  <header className="hq-catalogue-header"><div><h1>{catalogueAppName}</h1><p>{environment==='staging'?'STAGING · Test catalogue only':'Northgate HQ · Shared estimating library'}</p></div><UserButton/></header>
   {canUseAssemblies&&<nav className="hq-catalogue-views" aria-label="Catalogue views">
    <Link to={materialsHref} aria-current={view==='materials'?'page':undefined}><RibbonGlyph id="catalog"/> Materials</Link>
    <Link to={assembliesHref} aria-current={view==='assemblies'?'page':undefined}><RibbonGlyph id="assemblies"/> Assembly Library</Link>

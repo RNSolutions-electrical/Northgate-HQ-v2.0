@@ -23,7 +23,7 @@ export default function EstimatorRibbon({actorId,preferences:sharedPreferences,s
  ]:[];
  const catalogPanel=catalogueActions.length?<div className="coverage-toolbar" role="group" aria-label="Material catalog options">
   {catalogueActions.map(action=><button key={action.id} type="button" onClick={action.onClick}><RibbonGlyph id={action.id}/>{action.label}</button>)}
-  {catalogueAppAvailable(import.meta.env.VITE_APP_ENV||'production')&&<a href={catalogueManifestFor(import.meta.env.VITE_APP_ENV||'production').scope} target="_blank" rel="noopener noreferrer"><RibbonGlyph id="catalog"/>Open Catalogue App</a>}
+  {catalogueAppAvailable(import.meta.env.VITE_APP_ENV||'production')&&<a href={catalogueManifestFor(import.meta.env.VITE_APP_ENV||'production').scope} target="_blank" rel="noopener noreferrer"><RibbonGlyph id="catalog"/>Open Libraries App</a>}
  </div>:null;
  const catalogTab= catalogPanel?{id:'catalog',label:'Catalog',content:catalogPanel}:null;
  // Same tab order in every surface, with unsupported tabs absent.

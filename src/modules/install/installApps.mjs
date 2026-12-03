@@ -1,6 +1,6 @@
 import {daybookAppAvailable,daybookManifestFor,canOpenDaybookApp} from '../daybook/daybookApp.mjs';
 import {estimatorManifestFor,estimatorWebAvailable} from '../estimates/app/estimatorApp.mjs';
-import {catalogueAppAvailable,catalogueManifestFor,canOpenCatalogueApp} from '../catalogue-app/catalogueApp.mjs';
+import {catalogueAppAvailable,catalogueAppName,catalogueManifestFor,canOpenCatalogueApp} from '../catalogue-app/catalogueApp.mjs';
 
 export function installableHQApps({environment,estimatorFlag,permissions}){
  if(permissions?.permissionSource!=='server')return [];
@@ -11,7 +11,7 @@ export function installableHQApps({environment,estimatorFlag,permissions}){
  });
  const catalogue=catalogueManifestFor(environment).manifest;
  if(canOpenCatalogueApp(permissions)&&catalogueAppAvailable(environment))result.push({
-  id:'catalogue',label:'Material Catalogue',description:'Browse materials and open the shared Assembly Library in one window, with your existing HQ permissions.',href:catalogue.start_url,icon:catalogue.icons[0].src,installLabel:'Install Catalogue App',
+  id:'catalogue',label:catalogueAppName,description:'Browse materials and open the shared Assembly Library in one window, with your existing HQ permissions.',href:catalogue.start_url,icon:catalogue.icons[0].src,installLabel:'Install '+catalogueAppName,
  });
  const daybook=daybookManifestFor(environment).manifest;
  if(canOpenDaybookApp(permissions)&&daybookAppAvailable(environment))result.push({

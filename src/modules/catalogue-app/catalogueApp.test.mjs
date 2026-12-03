@@ -44,6 +44,7 @@ test('Assembly Library is an in-scope view without a new install identity',()=>{
  assert.equal(catalogueAppViewUrl(path.split('?')[1],'materials'),'/catalogue/?division=Electrical');
  assert.equal(catalogueManifestFor('production').manifest.id,'/northgate/catalogue/');
  assert.equal(catalogueManifestFor('production').manifest.start_url,'/northgate/catalogue/');
+ assert.equal(catalogueManifestFor('production').manifest.name,'Assembly and Material Libraries');
  assert.equal(canOpenCatalogueAssemblyLibrary({permissionSource:'server',canEditCatalog:true}),false);
  assert.equal(canOpenCatalogueAssemblyLibrary({permissionSource:'server',canApproveEstimates:true}),false);
  assert.equal(canOpenCatalogueAssemblyLibrary({permissionSource:'server',canEditCatalog:true,canApproveEstimates:true}),true);

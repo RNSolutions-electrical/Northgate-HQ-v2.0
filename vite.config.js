@@ -26,9 +26,11 @@ export default defineConfig(({ command, mode }) => {
    async generateBundle(){
     const appEnv=resolveAppEnvironment(env);
     const manifest=JSON.stringify(estimatorManifestFor(appEnv).manifest);
-    const icons=[192,512].map(n=>[n,readFileSync(new URL(n===192?'./public/estimator-icon-192.png':'./public/app-icon-512.png',import.meta.url))]);
+    const icons=[192,512].map(n=>[n,readFileSync(new URL('./src/modules/estimates/app/estimator-blue-'+n+'.png',import.meta.url))]);
+    const favicon=readFileSync(new URL('./src/modules/estimates/app/estimator-icon.svg',import.meta.url));
     for(const prefix of (appEnv==='production'?['','northgate/']:[''])){
      this.emitFile({type:'asset',fileName:prefix+'estimator-app/manifest.webmanifest',source:manifest});
+     this.emitFile({type:'asset',fileName:prefix+'estimator-app/favicon.svg',source:favicon});
      for(const [n,source] of icons)this.emitFile({type:'asset',fileName:prefix+'estimator-app/icon-'+n+'.png',source});
     }
    },

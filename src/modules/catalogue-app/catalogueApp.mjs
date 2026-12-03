@@ -1,3 +1,4 @@
+export const catalogueAppName='Assembly and Material Libraries';
 export const catalogueAppRoute='/catalogue/';
 export const catalogueAppAvailable=environment=>['production','staging'].includes(environment);
 export const isCatalogueAppRoute=pathname=>/^\/(?:northgate\/)?catalogue\/?$/.test(pathname);
@@ -21,8 +22,8 @@ export function catalogueManifestFor(environment){
  return {
   manifestPath:assetPath+'/manifest.webmanifest',favicon:assetPath+'/favicon.svg',scope,
   manifest:{
-   id:scope,name:environment==='production'?'Northgate Material Catalogue':'Northgate Material Catalogue (Staging)',
-   short_name:environment==='production'?'HQ Catalogue':'HQ Catalogue Staging',
+   id:scope,name:environment==='production'?catalogueAppName:catalogueAppName+' (Staging)',
+   short_name:environment==='production'?catalogueAppName:'HQ Libraries Staging',
    description:'Browse materials and access the shared Assembly Library using your HQ sign-in and permissions. Internet access required.',
    start_url:scope,scope,display:'standalone',background_color:'#f7f9fb',theme_color:'#0b5148',
    icons:[192,512].map(n=>({src:assetPath+'/icon-'+n+'.png',sizes:n+'x'+n,type:'image/png',purpose:'any'})),

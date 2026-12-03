@@ -1,15 +1,16 @@
 export const estimatorManifestPath='/estimator-app/manifest.webmanifest';
+export const estimatorFaviconPath='/estimator-app/favicon.svg';
 export const estimatorManifest={
  id:'/estimates/?estimatorApp=1',name:'Northgate Electrical Estimator (Staging)',short_name:'HQ Estimator',
  description:'Northgate HQ Electrical estimating workspace, staging test only.',
  start_url:'/estimates/?division=Electrical&estimatorApp=1',scope:'/estimates/',
- display:'standalone',background_color:'#f7f9fb',theme_color:'#203748',
+ display:'standalone',background_color:'#f7f9fb',theme_color:'#203e72',
  icons:[192,512].map(n=>({src:'/estimator-app/icon-'+n+'.png',sizes:n+'x'+n,type:'image/png',purpose:'any'})),
 };
 export function estimatorManifestFor(environment){
- if(environment!=='production')return {manifest:estimatorManifest,manifestPath:estimatorManifestPath};
+ if(environment!=='production')return {manifest:estimatorManifest,manifestPath:estimatorManifestPath,favicon:estimatorFaviconPath};
  const prefix='/northgate',scope=prefix+'/estimates/',manifestPath=prefix+estimatorManifestPath;
- return {manifestPath,manifest:{
+ return {manifestPath,favicon:prefix+estimatorFaviconPath,manifest:{
   ...estimatorManifest,id:scope+'?estimatorApp=1',scope,start_url:scope+'?division=Electrical&estimatorApp=1',
   name:'Northgate Electrical Estimator',short_name:'HQ Estimator',
   description:'Northgate HQ Estimate, Assemblies and Drawings. Uses live data and requires sign-in.',
