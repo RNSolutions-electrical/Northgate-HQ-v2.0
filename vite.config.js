@@ -1,3 +1,4 @@
+import {daybookAppAvailable,daybookManifestFor} from './src/modules/daybook/daybookApp.mjs';
 import {catalogueAppAvailable,catalogueManifestFor} from './src/modules/catalogue-app/catalogueApp.mjs';
 import { readFileSync } from 'node:fs';
 import { estimatorManifestFor,estimatorWebAvailable } from './src/modules/estimates/app/estimatorApp.mjs';
@@ -43,6 +44,20 @@ export default defineConfig(({ command, mode }) => {
      this.emitFile({type:'asset',fileName:prefix+'catalogue-app/manifest.webmanifest',source:manifest});
      this.emitFile({type:'asset',fileName:prefix+'catalogue-app/favicon.svg',source:favicon});
      for(const [n,source] of icons)this.emitFile({type:'asset',fileName:prefix+'catalogue-app/icon-'+n+'.png',source});
+    }
+   },
+  }]:[]),...(daybookAppAvailable(resolveAppEnvironment(env))?[{
+   name:'daybook-install-manifest',
+   apply:'build',
+   generateBundle(){
+    const appEnv=resolveAppEnvironment(env);
+    const manifest=JSON.stringify(daybookManifestFor(appEnv).manifest);
+    const icons=[192,512].map(n=>[n,readFileSync(new URL('./src/modules/daybook/daybook-icon-'+n+'.png',import.meta.url))]);
+    const favicon=readFileSync(new URL('./src/modules/daybook/daybook-icon.svg',import.meta.url));
+    for(const prefix of (appEnv==='production'?['','northgate/']:[''])){
+     this.emitFile({type:'asset',fileName:prefix+'daybook-app/manifest.webmanifest',source:manifest});
+     this.emitFile({type:'asset',fileName:prefix+'daybook-app/favicon.svg',source:favicon});
+     for(const [n,source] of icons)this.emitFile({type:'asset',fileName:prefix+'daybook-app/icon-'+n+'.png',source});
     }
    },
   }]:[])],

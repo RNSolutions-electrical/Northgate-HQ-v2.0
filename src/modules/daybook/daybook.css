@@ -15,3 +15,7 @@
 .daybook-door-panel{margin:0 16px 12px;}
 .daybook-door-panel>div{padding:12px;margin-top:8px;border:1px solid #9aafbb;border-radius:8px;}
 .daybook-door-panel li{margin-bottom:.6rem;}
+
+.daybook-install-control{position:relative}
+.daybook-install-control p{position:absolute;z-index:2;inset-inline-end:0;min-width:min(16rem,70vw);padding:.65rem;margin:.35rem 0 0;border:1px solid #cfdae6;border-radius:.35rem;background:#fff;color:#24394b}
+@media(max-width:520px){.daybook-install-control p{position:static}}

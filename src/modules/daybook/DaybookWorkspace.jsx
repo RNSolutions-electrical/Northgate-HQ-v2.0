@@ -1,3 +1,4 @@
+import DaybookInstall from './DaybookInstall.jsx';
 import DaybookDoorPanel from './DaybookDoorPanel.jsx';
 import {useNavigate} from 'react-router-dom';
 import {bindTokenToActor} from '../dwelling-load/sessionSafety.js';
@@ -125,6 +126,7 @@ function DaybookSession({permissions}) {
     </details>
    </div>
    <p className={dirty?'daybook-save-state is-dirty':'daybook-save-state'} role="status" title={status}>{busy?'Saving to HQ…':dirty?'Unsaved changes · save in Preferences':loaded?'Saved workspace loaded':'Loading workspace…'}</p>
+   <DaybookInstall permissions={permissions}/>
    <details className="daybook-preferences"><summary>Preferences</summary>
     <div className="daybook-popover"><h2>Save & recovery</h2>
      <p>{status}</p>

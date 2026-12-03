@@ -1,3 +1,4 @@
+import {canOpenDaybookApp,isDaybookWindow,daybookManifestFor} from '../../modules/daybook/daybookApp.mjs';
 import {isEstimatorWindow} from '../../modules/estimates/app/estimatorApp.mjs';
 import '../../modules/estimates/app/estimator-app.css';
 import { WorkspaceLoading } from '../ui/WorkspaceLoading.jsx';
@@ -90,6 +91,13 @@ export function AppLayout() {
       <div className="est-app-content"><Outlet context={{setInventoryReviewCount,setJobsNavState,setEstimatesNavVisible,setDocumentsNavCounts}} /></div>
       {!directory&&<footer className="est-app-footer">{import.meta.env.VITE_APP_ENV==='staging'?'STAGING · Test data only':'Production · Live estimate data'}</footer>}</main>;
   }
+  const appEnvironment=import.meta.env.VITE_APP_ENV||'production';
+  if(canOpenDaybookApp(permissions)&&isDaybookWindow(appEnvironment,location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches)){
+    const hqRoot=daybookManifestFor(appEnvironment).manifest.scope.replace(/daybook\/$/,'');
+    return <main><header className="est-app-head"><div><small>{appEnvironment==='staging'?'STAGING · Daybook test data':'Northgate HQ · Daybook app'}</small> <a href={hqRoot} target="_blank" rel="noopener noreferrer">Open full HQ</a></div><UserButton/></header>
+      <div className="est-app-content"><Outlet /></div></main>;
+  }
+
   const modules = permittedModules(permissions);
   const activeKey = modules.find((module) =>
     location.pathname.startsWith(module.path),

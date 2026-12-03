@@ -1,3 +1,4 @@
+import {daybookAppAvailable,daybookManifestFor,canOpenDaybookApp} from '../daybook/daybookApp.mjs';
 import {estimatorManifestFor,estimatorWebAvailable} from '../estimates/app/estimatorApp.mjs';
 import {catalogueAppAvailable,catalogueManifestFor,canOpenCatalogueApp} from '../catalogue-app/catalogueApp.mjs';
 
@@ -11,6 +12,10 @@ export function installableHQApps({environment,estimatorFlag,permissions}){
  const catalogue=catalogueManifestFor(environment).manifest;
  if(canOpenCatalogueApp(permissions)&&catalogueAppAvailable(environment))result.push({
   id:'catalogue',label:'Material Catalogue',description:'Search Standard and Full catalogues and edit shared materials if your HQ account allows it.',href:catalogue.start_url,icon:catalogue.icons[0].src,installLabel:'Install Catalogue App',
+ });
+ const daybook=daybookManifestFor(environment).manifest;
+ if(canOpenDaybookApp(permissions)&&daybookAppAvailable(environment))result.push({
+  id:'daybook',label:'Daybook',description:'Open your planner, crew calendar and Wall View in a Daybook window. Existing permissions still apply.',href:daybook.start_url,icon:daybook.icons[0].src,installLabel:'Install Daybook App',
  });
  return result;
 }

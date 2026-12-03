@@ -1,3 +1,4 @@
+import {daybookAppAvailable,daybookManifestFor,isDaybookAppRoute} from './modules/daybook/daybookApp.mjs';
 import {catalogueManifestFor,catalogueAppAvailable,isCatalogueAppRoute} from './modules/catalogue-app/catalogueApp.mjs';
 import React, { lazy, Suspense } from 'react';
 import { estimatorWebAvailable, estimatorManifestFor } from './modules/estimates/app/estimatorApp.mjs';
@@ -29,6 +30,17 @@ if (catalogueAppAvailable(appEnvironment)&&isCatalogueAppRoute(window.location.p
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',manifest.theme_color);
   document.title=manifest.name;
   window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();window.__hqCatalogueInstallPrompt=event;});
+}
+
+// Only the authenticated planner entry has Daybook install metadata. Public door
+// forms and the privacy-filtered wall entry keep their existing routing.
+if (daybookAppAvailable(appEnvironment)&&isDaybookAppRoute(window.location.pathname)){
+  const {manifestPath,favicon,manifest}=daybookManifestFor(appEnvironment);
+  const link=document.createElement('link');link.rel='manifest';link.href=manifestPath;link.dataset.daybookManifest='';document.head.append(link);
+  const icon=document.createElement('link');icon.rel='icon';icon.type='image/svg+xml';icon.href=favicon;document.head.append(icon);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',manifest.theme_color);
+  document.title=manifest.name;
+  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();window.__hqDaybookInstallPrompt=event;});
 }
 
 if (appEnvironment === 'development') document.title = '[DEVELOPMENT] Northgate HQ';

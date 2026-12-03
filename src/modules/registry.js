@@ -1,3 +1,4 @@
+import {canOpenDaybookApp} from './daybook/daybookApp.mjs';
 import {
   BarChart3,
   PanelTop,
@@ -51,7 +52,7 @@ export const MODULES = [
     description: 'Developer-accessible record of HQ work and optional focused-time estimates.' },
   {key:'afc',path:'/afc',label:'Available Fault Current',icon:Calculator,requiresAddon:'available_fault_current',status:'live',description:'Shared fault-current studies, reviewed reports and equipment labels.'},
   {key:'electrical-inspections',path:'/electrical-inspections',label:'Electrical Systems Health Inspection',icon:PanelTop,requiresAddon:'electrical_inspection',status:'live',description:'Equipment observations, findings and issued inspection reports.'},
-  {key:'install',path:'/install',label:'Install',icon:Download,requiresAny:['canEstimate','canEditCatalog'],status:'live'},
+  {key:'install',path:'/install',label:'Install',icon:Download,accessCheck:permissions=>permissions?.canEstimate===true||permissions?.canEditCatalog===true||canOpenDaybookApp(permissions),status:'live'},
   {key:'add-on-tools',path:'/add-on-tools',label:'Add-On Tools',icon:Puzzle,status:'live'},
   {
     key: 'dashboard',
@@ -174,6 +175,7 @@ export const MODULES = [
 export const RETIRED_ADDON_KEYS = Object.freeze(['service_performance']);
 
 export function isModulePermitted(module, permissions) {
+  if (module.accessCheck && module.accessCheck(permissions)!==true) return false;
   if (module.developerOrAddon && permissions?.canAccessDeveloper !== true
     && !(permissions?.permissionSource === 'server' && permissions?.canAccessAddon?.(module.developerOrAddon) === true)) return false;
   if (module.requiresAddon && permissions?.canAccessAddon?.(module.requiresAddon) !== true) return false;
