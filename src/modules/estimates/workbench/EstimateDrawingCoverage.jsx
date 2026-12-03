@@ -1,3 +1,4 @@
+import {drawingStartPage} from '../app/drawingPosition.mjs';
 import {drawingCountPreview} from '../app/estimatorApp.mjs';
 import {changeTakeoffGroup,filterSheetMarks,takeoffUpdate} from './takeoffPanel.mjs';
 import {isLinearWorkItem} from './drawingCoverage.mjs';
@@ -50,8 +51,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
 export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
- const resumeFile=Number.isInteger(resume?.file)&&entry.files[resume.file]?resume.file:0;
- const resumePage=Number.isInteger(resume?.page)&&entry.files[resumeFile]?.sheets?.[resume.page-1]?resume.page:1;
+ const {file:resumeFile,page:resumePage}=drawingStartPage(entry.files,resume);
  const [item,setItem]=useState(()=>work.some(w=>w.id===resume?.item)?resume.item:preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(resumeFile),[page,setPage]=useState(resumePage),[mode,setMode]=useState((resume?.mode==='count'||preferCount)&&!readOnly?'count':'pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
  const [style,setStyle]=useState(()=>counterStyle());
@@ -255,6 +255,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   return()=>{el.removeEventListener('wheel',wheel);owner.removeEventListener('keydown',keyboard);owner.removeEventListener('pointerdown',releaseField);};
  },[]);
  useEffect(()=>{onDirty(dirty);return()=>onDirty(false);},[dirty,onDirty]);
+ useEffect(()=>{onRememberPosition?.({packageId:entry.id,file,page,item,mode});},[onRememberPosition,entry.id,file,page,item,mode]);
  useEffect(()=>{
   if(!onCountPreview||revision===null)return;
   onCountPreview(drawingCountPreview(active,marks,entry.files?.[file]?.sheets?.[page-1]?.label||'Sheet '+page,dirty));

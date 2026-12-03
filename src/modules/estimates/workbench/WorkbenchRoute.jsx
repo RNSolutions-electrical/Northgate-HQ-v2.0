@@ -1,3 +1,4 @@
+import {drawingPositionKey,readDrawingPosition,recordDrawingPosition} from '../app/drawingPosition.mjs';
 import WorkspaceActions,{useWorkspaceActions} from '../app/WorkspaceActions.jsx';
 import {CounterPreview,EstimatorInstall,openEstimatorCompanion,useCounterPublisher} from '../app/EstimatorAppControls.jsx';
 import {estimatorWindowPath,isEstimatorWindow} from '../app/estimatorApp.mjs';
@@ -127,15 +128,20 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const sharedBus=useRef(null);
  const deskReady=counterDesk&&!!counterRouteKey&&activeDeskKey===counterRouteKey;
  const betaActionsRef=useRef(null),counterActionsRef=useRef(null);
- const counterPositionKey=counterRouteKey?counterRouteKey+':counter-position':null;
- const counterResume=useMemo(()=>{
-  if(!counterDesk||!counterPositionKey)return null;
-  try{return JSON.parse(sessionStorage.getItem(counterPositionKey)||'null');}catch{return null;}
- },[counterDesk,counterPositionKey]);
- const rememberCounterPosition=position=>{
-  if(!counterPositionKey)return;
-  try{sessionStorage.setItem(counterPositionKey,JSON.stringify(position));}catch{}
- };
+ const counterPositionKey=drawingPositionKey(counterRouteKey,counterDesk);
+ const getCounterPosition=useCallback(()=>{try{return readDrawingPosition(window.sessionStorage,counterPositionKey);}catch{return null;}},[counterPositionKey]);
+ const counterResume=useMemo(()=>getCounterPosition(),[getCounterPosition]);
+ const rememberCounterPosition=useCallback(position=>{try{recordDrawingPosition(window.sessionStorage,counterPositionKey,position);}catch{}},[counterPositionKey]);
+ const [reopenInlineCoverage,setReopenInlineCoverage]=useState(false);
+ const initialDrawingRoute=useRef({estimateId,reload:window.performance?.getEntriesByType('navigation')[0]?.type==='reload'});
+ useEffect(()=>{
+  const initial=initialDrawingRoute.current;
+  if(!counterRouteKey||!initial.reload||initial.estimateId!==estimateId)return;
+  initial.reload=false;
+  if(!counterDesk&&!detachedBeta&&counterResume?.open){
+   setReopenInlineCoverage(true);setPackageKey(estimateId);
+  }
+ },[counterRouteKey,estimateId,counterDesk,detachedBeta,counterResume]);
  const workspaceActions=useWorkspaceActions(allowBeta?counterRouteKey:null,()=>{
   const views={};
   const estimateRef=drawingEditorRef.current,betaRef=betaActionsRef.current,counterRef=counterActionsRef.current;
@@ -326,7 +332,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  },[client,division,libraryOnly,personalMode,reviewMode,archivedMode,scope]);
  useEffect(()=>{if(reviewMode&&location.state?.reviewDestinationId&&reviewRows.length){const row=reviewRows.find(item=>item.destination_id===location.state.reviewDestinationId);if(row)setSelectedReview(row);}},[reviewMode,reviewRows,location.state?.reviewDestinationId]);
  useEffect(()=>{if(!permissions.isLoading&&(permissions.canEstimate||permissions.canApproveEstimates||permissions.canSavePersonalWork))reload();else if(!permissions.isLoading)setLoading(false);return()=>{reloadGeneration.current++;};},[permissions.isLoading,permissions.canEstimate,permissions.canApproveEstimates,permissions.canSavePersonalWork,reload]);
- useEffect(()=>{const warn=e=>{if(dirty.current){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
+ useEffect(()=>{const warn=e=>{if(dirty.current||counterActionsRef.current?.refreshBlocker?.()){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
  async function save(document,updates=[],assembly=null,expectedRevision){
   document=withDraftIdentity(document);
   if(hasResourceAdjustments(document))await requireBlankAccounting(document,client);
@@ -700,7 +706,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    {!betaAvailable?<p>Counter workspace access is unavailable.</p>:!deskReady?<p>{navigator.locks?'Waiting for the existing Counter window to close.':'This browser cannot coordinate a dedicated Counter window. Try Edge or Chrome.'}</p>:<>
     <p>Use a saved drawing package and choose the work item you’re counting. Counts in the other windows are a preview, not changes to pricing.</p>
     <button className="secondary-button" type="button" onClick={()=>openCounter({...makeCounterRequest(),reply:()=>{}})}>Open drawing counter</button>
-    {packageKey===selected.estimate_id&&<EstimatePackageDialog desk workspaceRef={counterActionsRef} workspaceTools={counterTools} resume={counterResume} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&!officialApproved} onClose={()=>{setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCreateWorkItem={canSyncShared?(name)=>publishSharedWork({name,id:crypto.randomUUID()}):undefined} onCoverageSaved={()=>{setCoverageRefresh(n=>n+1);sharedBus.current?.postMessage('coverage saved');}} onCountPreview={sendDrawingPreview}/>}
+    {packageKey===selected.estimate_id&&<EstimatePackageDialog desk workspaceRef={counterActionsRef} workspaceTools={counterTools} resume={counterResume} readPosition={getCounterPosition} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&!officialApproved} onClose={()=>{setReopenInlineCoverage(false);setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCreateWorkItem={canSyncShared?(name)=>publishSharedWork({name,id:crypto.randomUUID()}):undefined} onCoverageSaved={()=>{setCoverageRefresh(n=>n+1);sharedBus.current?.postMessage('coverage saved');}} onCountPreview={sendDrawingPreview}/>}
    </>}
   </section>;
   return <section className="workspace-stack">
@@ -721,7 +727,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
    {!personalMode&&permissions.canEstimate&&<PersonalEstimateSubmission key={'submission:'+selected.estimate_id} routeKey={location.key} locked={officialPending||officialApproved} lockedLabel={officialApproved?'Approved estimate':'Submitted for review'} lockedMessage={officialApproved?'Approved snapshot retained in Estimates. Linking to a destination is optional.':'This saved estimate is locked while awaiting a review decision.'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitOfficial}/>}
    {!personalMode&&document.blankSlateVersion!==1&&<div><button type="button" aria-haspopup="dialog" className="secondary-button" onClick={()=>setPackageKey(selected.estimate_id)}>Estimate Packages</button></div>}
-   {!personalMode&&packageKey===selected.estimate_id&&<EstimatePackageDialog key={scope+':'+selected.estimate_id} workspaceRef={counterActionsRef} workspaceTools={counterTools} client={client} estimate={selected} approved={approvedSnapshot} defaultJob={associatedJob?.id} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} onClose={()=>{setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest?.storageKey===selectedBetaKey?counterRequest:null} assertCurrent={assertPackageCurrent} estimateDirty={estimateDirty} onCoverageSaved={()=>setCoverageRefresh(n=>n+1)} onCreateWorkItem={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(name,allowDirtySave)=>{
+   {!personalMode&&packageKey===selected.estimate_id&&<EstimatePackageDialog key={scope+':'+selected.estimate_id} workspaceRef={counterActionsRef} workspaceTools={counterTools} resume={counterResume} readPosition={getCounterPosition} reopenCoverage={reopenInlineCoverage} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} defaultJob={associatedJob?.id} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} onClose={()=>{setReopenInlineCoverage(false);setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest?.storageKey===selectedBetaKey?counterRequest:null} assertCurrent={assertPackageCurrent} estimateDirty={estimateDirty} onCoverageSaved={()=>setCoverageRefresh(n=>n+1)} onCreateWorkItem={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(name,allowDirtySave)=>{
     const id=crypto.randomUUID();
     if(canSyncShared&&!allowDirtySave)return publishSharedWork({name,id});
     await saveDrawingEstimateChange(document=>createDrawingWorkDraft(document,name,id),allowDirtySave);

@@ -20,7 +20,7 @@ function downloadBlob(blob,name){
  const url=URL.createObjectURL(blob),link=document.createElement('a');
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest,desk=false,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition}){
+export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest,desk=false,onCountPreview,workspaceRef,workspaceTools,resume,readPosition,reopenCoverage=false,onRememberPosition}){
  const dialog=useRef(null),coverageActions=useRef(null),{user}=useUser();
  async function getGeneratedBy(db){
   if(!user?.id)throw Error('Sign in before generating a drawing PDF.');
@@ -31,12 +31,23 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   const {data}=await connection.from('user_permissions').select('display_name').eq('clerk_user_id',user.id).maybeSingle();
   return name(data?.display_name)||name(user.username)||'HQ user ('+user.id.slice(-8)+')';
  }
- const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false);
+ const [coverage,setCoverage]=useState(null),[coverageDirty,setCoverageDirty]=useState(false),[activePosition,setActivePosition]=useState(null);
+ const triedRestore=useRef(false);
  const [drawings,setDrawings]=useState([]),[jobs,setJobs]=useState(null),[job,setJob]=useState(defaultJob||''),[docs,setDocs]=useState([]),[doc,setDoc]=useState('');
  const [status,setStatus]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false),[history,setHistory]=useState(null);
  const [counterPrompt,setCounterPrompt]=useState(false),[preferCount,setPreferCount]=useState(false),[historyError,setHistoryError]=useState('');
  const handledCounter=useRef(null);
  const estimateId=estimate.estimate_id,saveRevision=estimate.revision,version=estimate.estimates?.version_number||1;
+ function openCoverage(entry,count,position=readPosition?.()||resume){
+  setActivePosition(position?.packageId===entry.id?position:null);
+  setPreferCount(count);setCoverage(entry);
+ }
+ useEffect(()=>{
+  if(!reopenCoverage||!history||coverage||triedRestore.current||counterPending(counterRequest))return;
+  triedRestore.current=true;
+  const entry=history.find(candidate=>candidate.id===resume?.packageId&&candidate.files?.some(file=>file.sheets?.length));
+  if(entry)openCoverage(entry,false,resume);
+ },[reopenCoverage,history,coverage,counterRequest,resume]);
  useEffect(()=>{
   if(!counterPending(counterRequest)||coverage||handledCounter.current===counterRequest.id)return;
   if(!canCreate||approved){
@@ -51,9 +62,10 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   if(history===null)return;
   handledCounter.current=counterRequest.id;
   const available=history.filter(entry=>entry.files?.some(file=>file.sheets?.length));
-  const entry=available.find(candidate=>candidate.id===resume?.packageId)||chooseCounterPackage(history);
+  const savedPosition=readPosition?.()||resume;
+  const entry=available.find(candidate=>candidate.id===savedPosition?.packageId)||chooseCounterPackage(history);
   if(entry){
-   setPreferCount(true);setCoverage(entry);return;
+   openCoverage(entry,true,savedPosition);return;
   }
   const message=available.length?'Choose Open drawing coverage on the package you want in the estimate tab.':'No saved drawing package. Add and save a PDF in Estimate Packages first.';
   setCounterPrompt(available.length>0);setStatus(message);counterRequest.reply('selection',message);
@@ -146,10 +158,10 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
  }));
  function close(){
   if(busy)return;
-  if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
+  if(!coverageDirty||window.confirm('Close without saving drawing marks?')){onRememberPosition?.(null);onClose();}
  }
  return <dialog ref={dialog} className={[coverage?'estimate-coverage-dialog':'',desk?'est-counter-desk':''].filter(Boolean).join(' ')} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  {coverage?<EstimateDrawingCoverage key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} onCountPreview={onCountPreview} workspaceRef={coverageActions} workspaceTools={workspaceTools} resume={coverage.id===resume?.packageId?resume:null} onRememberPosition={onRememberPosition} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount&&!counterRequest?.workItemId?null:counterRequest}/>:<>
+  {coverage?<EstimateDrawingCoverage key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;onRememberPosition?.(null);setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} onCountPreview={onCountPreview} workspaceRef={coverageActions} workspaceTools={workspaceTools} resume={activePosition} onRememberPosition={onRememberPosition} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount&&!counterRequest?.workItemId?null:counterRequest}/>:<>
   <h2 id="estimate-package-title">Estimate packages</h2>
   {workspaceTools}
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
@@ -181,7 +193,7 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
    <p>{entry.files[0]?.drawingsOnly?'Drawings only · ':''}{new Date(entry.completed_at).toLocaleString()} · Version {entry.estimate_version} · Saved state {entry.save_revision} · {entry.files.length} drawing {entry.files.length===1?'file':'files'}</p>
    <button type="button" disabled={busy} onClick={()=>download(entry,'customer')}>{entry.files[0]?.drawingsOnly?'Download stamped drawings ZIP':'Download customer ZIP'}</button>
    <button type="button" disabled={busy} onClick={()=>download(entry,'internal')}>Download internal ZIP</button>
-   <button type="button" disabled={busy} onClick={()=>{setPreferCount(counterPrompt);setCounterPrompt(false);setStatus('');setCoverage(entry);}}>Open drawing coverage</button>
+   <button type="button" disabled={busy} onClick={()=>{openCoverage(entry,counterPrompt);setCounterPrompt(false);setStatus('');}}>Open drawing coverage</button>
   </div>):<p>No saved packages for this estimate version.</p>}
   </>}
   {!coverage&&<p><button type="button" className="secondary-button" onClick={close} disabled={busy}>Close</button></p>}
