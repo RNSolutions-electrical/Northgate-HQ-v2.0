@@ -7,9 +7,12 @@
 .est-count-control{display:grid;justify-items:start;gap:.35rem;}
 .est-count-control > div:empty{display:none;}
 .est-count-preview{border:1px solid #bccedb;padding:.45rem .65rem;border-radius:.4rem;background:#f3f8fa;color:#203748;}
-dialog.est-counter-desk{width:calc(100vw - 24px)!important;max-width:none!important;max-height:calc(100dvh - 22px)!important;}
 .estimator-workspace-nav{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;margin:0 0 .32rem;font-size:.85rem}
 .estimator-workspace-nav>a,.estimator-workspace-nav>span,.estimator-workspace-nav>button{padding:.32rem .52rem;border:1px solid transparent;border-radius:.3rem;font:inherit;margin:0;min-height:0}
 .estimator-workspace-nav a:hover,.estimator-workspace-nav button:hover{border-color:#a7bfd5;background:#eff6fc;color:#254e74}
 .estimator-workspace-nav [aria-current=page]{background:#234675;color:#fff;font-weight:650}
 .estimator-workspace-nav .estimator-legacy-link{margin-inline-start:auto}
+.estimator-view-choices{margin:0;gap:.35rem}
+.estimator-view-choices>a,.estimator-view-choices>button{border-color:#afbed1;background:#f5f8fc;color:#254e74;text-decoration:none}
+.estimator-view-choices .estimator-legacy-link{margin-inline-start:0}
+.estimator-view-choices+.est-count-control{margin-top:.45rem}

@@ -27,7 +27,7 @@ test('only unit counter marks for the selected work item are previewed, includin
  assert.equal(drawingCountPreview(null,items,'E101',false).quantity,null);
 });
 
-test('counter preview starts hidden without unsubscribing and uses its own React identity',()=>{
+test('Assemblies keeps the optional counter preview under View',()=>{
  const controls=readFileSync(new URL('./EstimatorAppControls.jsx',import.meta.url),'utf8');
  const route=readFileSync(new URL('../workbench/WorkbenchRoute.jsx',import.meta.url),'utf8');
  assert.match(controls,/\[visible,setVisible\]=useState\(false\)/);
@@ -35,6 +35,8 @@ test('counter preview starts hidden without unsubscribing and uses its own React
  assert.match(controls,/\{visible&&<div className="est-count-preview" role="status">/);
  assert.match(controls,/ch\.postMessage\(\{type:'request'\}\);[\s\S]*?\},\[storageKey\]\)/);
  assert.equal((route.match(/<CounterPreview\b/g)||[]).length,1);
+ assert.match(route,/\{id:'view',label:'View',content:counterPreview\}/);
+ assert.doesNotMatch(route,/^\s+\{counterPreview\}$/m);
  assert.match(route,/<CounterPreview key=\{'counter-preview:'\+selectedBetaKey\}/);
  assert.match(route,/<ElectricalBetaPreview key=\{'beta-drafts:'\+selectedBetaKey\}/);
 });
@@ -57,4 +59,27 @@ test('standard workspace requires authorized staging Electrical access on compat
  assert.equal(supportsModernEstimator(ready),true);
  for(const change of [{environment:'production'},{division:'Construction'},{canEstimate:false},{personal:true},{actorId:null},{document:{}},{flag:'off'}])
   assert.equal(supportsModernEstimator({...ready,...change}),false);
+});
+
+
+test('Drawings is a normal route surface while the legacy estimate package keeps its dialog',()=>{
+ const read=name=>readFileSync(new URL('../workbench/'+name,import.meta.url),'utf8');
+ const route=read('WorkbenchRoute.jsx'),pkg=read('EstimatePackageDialog.jsx');
+ assert.match(route,/const counterDesk=panel==='drawings'/);
+ assert.match(route,/if\(counterDesk\)return <section className="workspace-stack estimator-drawings-page"/);
+ assert.match(route,/<EstimatePackageDialog[^\n]+pageView workspaceRef/);
+ assert.match(pkg,/const Container=pageView\?'div':'dialog'/);
+ assert.match(pkg,/if\(node\)node.showModal\(\)/);
+ assert.match(route,/applyTakeoffQuantities\(latest.document,updates\)/);
+});
+test('the shared ribbon uses a flat button except for the selected tab',()=>{
+ const css=readFileSync(new URL('../workbench/drawingCoverageRibbon.css',import.meta.url),'utf8');
+ assert.match(css,/\.coverage-ribbon \.coverage-ribbon-tabs>button\[role=tab\]\{background:transparent;border:1px solid transparent/);
+ assert.match(css,/\.coverage-ribbon \.coverage-ribbon-tabs>button\[role=tab\]\[aria-selected=true\]\{background:#fff/);
+});
+
+test('workspace switches are inside the common View tab alongside each view’s own controls',()=>{
+ const ribbon=readFileSync(new URL('../workbench/EstimatorRibbon.jsx',import.meta.url),'utf8');
+ assert.match(ribbon,/id:'view',label:'View',\s*content:<>\{workspaceNavigation\}\{viewTab\?\.content\}<\/>/);
+ assert.doesNotMatch(ribbon,/estimator-workspace-navigation/);
 });

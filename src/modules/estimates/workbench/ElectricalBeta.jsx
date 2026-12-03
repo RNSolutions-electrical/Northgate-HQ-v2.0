@@ -38,7 +38,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  async function countDrawing(){
   if(!onCountDrawing||counterAbort.current)return;
   const controller=new AbortController();counterAbort.current=controller;
-  setCounterBusy(true);setCounterStatus(detached?'Finding the estimate tab…':'Opening Estimate Packages…');
+  setCounterBusy(true);setCounterStatus(detached?'Finding Drawings…':'Opening Drawings…');
   try{
    const workItemId=run&&publishSharedWork?await syncWorkName(run):shared?.id;
    if(controller.signal.aborted)return;

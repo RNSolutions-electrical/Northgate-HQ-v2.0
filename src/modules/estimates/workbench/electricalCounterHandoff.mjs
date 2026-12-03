@@ -27,7 +27,7 @@ export function listenForCounter(key,onRequest,Channel=globalThis.BroadcastChann
  return ()=>{bus.close();offers.clear();};
 }
 export function requestCounter(key,{onUpdate,signal,workItemId}={},Channel=globalThis.BroadcastChannel){
- if(!key||!Channel)return Promise.resolve({level:'fallback',message:'Open Estimate Packages → Open drawing coverage → Count devices in the estimate tab.'});
+ if(!key||!Channel)return Promise.resolve({level:'fallback',message:'Open Drawings and choose Count devices.'});
  const request=makeCounterRequest(),bus=new Channel(counterChannel(key)),offers=new Set();
  return new Promise(resolve=>{
   let receiver,probeTimer,finalTimer,done=false;
@@ -49,7 +49,7 @@ export function requestCounter(key,{onUpdate,signal,workItemId}={},Channel=globa
   bus.postMessage({kind:'probe',...request});
   probeTimer=setTimeout(()=>{
    if(offers.size!==1){
-    finish('fallback',offers.size?'More than one matching estimate tab is open. Use Count devices in the one you want.':'Open this same estimate in a regular tab first, or use Estimate Packages → Open drawing coverage → Count devices.');return;
+    finish('fallback',offers.size?'More than one Drawings page is open. Use Count devices on the one you want.':'Open Drawings for the same estimate first, then try Count again.');return;
    }
    receiver=[...offers][0];bus.postMessage({kind:'activate',...request,receiver,workItemId:workId(workItemId)});
   },PROBE_MS);

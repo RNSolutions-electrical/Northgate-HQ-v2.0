@@ -25,12 +25,14 @@ export default function EstimatorRibbon({actorId,preferences:sharedPreferences,s
  const catalogTab= catalogPanel?{id:'catalog',label:'Catalog',content:catalogPanel}:null;
  // Same tab order in every surface, with unsupported tabs absent.
  const order=['files','tools','catalog','assemblies','view'];
- const available=[...tabs,...(catalogTab?[catalogTab]:[])].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
+ const viewTab=tabs.find(tab=>tab.id==='view');
+ const routedTabs=workspaceNavigation?[...tabs.filter(tab=>tab.id!=='view'),{...viewTab,id:'view',label:'View',
+  content:<>{workspaceNavigation}{viewTab?.content}</>}]:tabs;
+ const available=[...routedTabs,...(catalogTab?[catalogTab]:[])].sort((a,b)=>order.indexOf(a.id)-order.indexOf(b.id));
  const fallback=<div className="estimator-classic-tools">{available.filter(t=>t.fallback!==false).map(t=>
   <details key={t.id} open={t.id==='files'&&drawingSettings}><summary>{t.label}</summary>{t.content}</details>
  )}</div>;
  return <>
-  {workspaceNavigation&&<div className="estimator-workspace-navigation">{workspaceNavigation}</div>}
   <DrawingCoverageRibbon drawingSettings={drawingSettings} preferences={preferences} setPreferences={setPreferences}
    tabs={available} actions={[...actions,...catalogueActions]} fallback={fallback} initialTab="files"/>
   {children}

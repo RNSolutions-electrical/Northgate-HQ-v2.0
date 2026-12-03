@@ -77,7 +77,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const location=useLocation(),navigate=useNavigate(),{estimateId}=useParams();
  const inApp=isEstimatorWindow(import.meta.env.VITE_APP_ENV,location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches);
  const panel=estimatorPanel(location.search),legacy=isLegacyEstimator(location.search);
- const counterDesk=inApp&&panel==='drawings';
+ const counterDesk=panel==='drawings';
  const detachedBeta=panel==='assemblies';
  const estimatePath=estimatorWindowPath(location,'estimate',{app:inApp});
  const standardPath=estimatorWindowPath(location,'estimate',{app:false});
@@ -118,7 +118,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   if(currentLocation.pathname===nextLocation.pathname&&currentLocation.search===nextLocation.search&&currentLocation.state===nextLocation.state)return false;
   if(saving.current||submitting.current||reviewing.current)return true;
   const unready=counterActionsRef.current?.refreshBlocker?.()||betaActionsRef.current?.refreshBlocker?.();
-  if(unready&&!window.confirm(unready+' Leave this view anyway?'))return true;
+  if(unready&&(unready.startsWith('Wait')||!window.confirm(unready+' Leave this view anyway?')))return true;
   return dirty.current&&!window.confirm('Leave without saving your estimate changes?');
  });
  useEffect(()=>{if(blocker.state==='blocked')blocker.reset();},[blocker]);
@@ -138,7 +138,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const [activeDeskKey,setActiveDeskKey]=useState(null);
  const syncSharedWork=allowBeta&&selected.document?.blankSlateVersion===1;
  const sharedBus=useRef(null);
- const deskReady=counterDesk&&!!counterRouteKey&&activeDeskKey===counterRouteKey;
+ const deskReady=counterDesk&&!!counterRouteKey&&(!navigator.locks||activeDeskKey===counterRouteKey);
  const betaActionsRef=useRef(null),counterActionsRef=useRef(null);
  const counterPositionKey=drawingPositionKey(counterRouteKey,counterDesk);
  const getCounterPosition=useCallback(()=>{try{return readDrawingPosition(window.sessionStorage,counterPositionKey);}catch{return null;}},[counterPositionKey]);
@@ -186,21 +186,21 @@ export default function WorkbenchRoute({libraryOnly=false}){
   return()=>{release();setActiveDeskKey(null);};
  },[counterDesk,counterRouteKey]);
  const sendDrawingPreview=useCounterPublisher(counterRouteKey,deskReady);
- const counterBusKey=counterRouteKey&&(inApp?counterRouteKey+':app':counterRouteKey);
+ const counterBusKey=counterRouteKey;
  const openCounter=useCallback(request=>{
   if(recipeActor.current!==recipeActorId||active.current?.estimate_id!==selected?.estimate_id){request.reply('fallback','Open the same estimate first.');return;}
   if(saving.current||submitting.current||reviewing.current){request.reply('fallback','Wait for the estimate operation to finish, then try Count again.');return;}
-  request.reply('opening','Opening Estimate Packages…');
+  request.reply('opening','Opening Drawings…');
   setCounterRequest({...request,storageKey:counterRouteKey});
   setPackageKey(selected.estimate_id);
  },[counterRouteKey,recipeActorId,selected?.estimate_id]);
  useEffect(()=>{
-  if(detachedBeta||!counterBusKey||(inApp&&!deskReady))return;
+  if(!deskReady||!counterBusKey)return;
   return listenForCounter(counterBusKey,openCounter);
- },[counterBusKey,detachedBeta,inApp,deskReady,openCounter]);
+ },[counterBusKey,deskReady,openCounter]);
  useEffect(()=>{
-  if(deskReady)openCounter({...makeCounterRequest(),reply:()=>{}});
- },[deskReady,openCounter]);
+  if(deskReady)openCounter({...makeCounterRequest(),workItemId:location.state?.countWorkItemId,reply:()=>{}});
+ },[deskReady,openCounter,location.state?.countWorkItemId]);
 
  const [coverageRefresh,setCoverageRefresh]=useState(0),[coverageSummary,setCoverageSummary]=useState(null);
  const [checklistConfig,setChecklistConfig]=useState(null);
@@ -635,10 +635,10 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const personalLocked=personalMode&&!['draft','returned','declined'].includes(selected.estimates?.status);
   const officialPending=!personalMode&&selected.estimates?.status==='submitted',officialApproved=!personalMode&&selected.estimates?.status==='approved';
   const betaAvailable=allowBeta;
-  const workspaceNav=(current='estimate')=>betaAvailable&&<nav className="estimator-workspace-nav" aria-label="Estimator views">
+  const workspaceNav=(current='estimate')=>betaAvailable&&<nav className="estimator-workspace-nav estimator-view-choices" aria-label="Estimator views">
    {current==='estimate'?<span aria-current="page">{estimatorPanelLabels.estimate}</span>:<Link to={estimatePath} state={location.state}>{estimatorPanelLabels.estimate}</Link>}
    {current==='assemblies'?<span aria-current="page">{estimatorPanelLabels.assemblies}</span>:globalThis.navigator?.locks?<Link to={assembliesPath} state={location.state}>{estimatorPanelLabels.assemblies}</Link>:<button type="button" onClick={()=>setBetaKey(counterRouteKey)}>{estimatorPanelLabels.assemblies}</button>}
-   {current==='drawings'?<span aria-current="page">{estimatorPanelLabels.drawings}</span>:!globalThis.navigator?.locks?<button type="button" onClick={()=>setPackageKey(selected.estimate_id)}>{estimatorPanelLabels.drawings}</button>:<Link to={drawingsPath} state={location.state}>{estimatorPanelLabels.drawings}</Link>}
+   {current==='drawings'?<span aria-current="page">{estimatorPanelLabels.drawings}</span>:<Link to={drawingsPath} state={location.state}>{estimatorPanelLabels.drawings}</Link>}
    <Link className="estimator-legacy-link" to={legacyPath} state={location.state}>Legacy</Link>
   </nav>;
 
@@ -738,7 +738,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
    const id=await useDrawingAssembly(assembly,targetId);linkedSelection.select('Estimate',id);
   };
   const openLibrary=()=>navigate('/estimates/assemblies');
-  const packageAction={id:'packages',label:'Open estimate packages',onClick:()=>setPackageKey(selected.estimate_id)};
+  const openPackages=()=>betaAvailable?navigate(drawingsPath,{state:location.state}):setPackageKey(selected.estimate_id);
+  const packageAction={id:'packages',label:'Open estimate packages',onClick:openPackages};
   const createItemAction={id:'new-work',label:'Add work item',disabled:!permissions.canEstimate||officialPending||officialApproved,onClick:()=>drawingEditorRef.current?.openNewWork()};
   const estimateRibbon=betaAvailable&&<div className="estimator-workspace-ribbon"><EstimatorRibbon workspaceNavigation={workspaceNav()} actorId={permissions.userId} catalogue={catalogue}
     actions={[...workspaceFavoriteCommands(workspaceActions,'Estimate'),packageAction,createItemAction]}
@@ -756,31 +757,42 @@ export default function WorkbenchRoute({libraryOnly=false}){
       onUseAsNew={selectedAssemblyItem?.draft?assembly=>useEstimateAssembly(assembly,null):undefined}
       useLabel={selectedAssemblyItem?.draft?'Add to selected work draft':'Use as a new work draft'}/>:<button type="button" onClick={openLibrary}>Open assembly library</button>}
     ]}/></div>;
+  const counterPreview=betaAvailable&&selectedBetaKey&&<CounterPreview key={'counter-preview:'+selectedBetaKey} storageKey={selectedBetaKey}/>;
+  const applyDrawingsToEstimate=async updates=>{
+   requireBeta();
+   if(!canSyncShared||!deskReady||saving.current||submitting.current)throw Error('Open an editable estimate before applying quantities.');
+   saving.current=true;
+   try{
+    const target=selected.estimate_id,channel=sharedBus.current,db=await sharedClient();
+    const latest=await readSharedEstimate(db,target);requireBeta();
+    if(latest.estimates?.status!=='draft'||latest.document?.blankSlateVersion!==1)throw Error('This estimate is no longer editable.');
+    const next=applyTakeoffQuantities(latest.document,updates);
+    const {data,error}=await db.rpc('save_estimate_workbench',{p_estimate_id:target,p_division:'Electrical',p_document:next,p_expected_revision:latest.revision,p_catalogue_updates:[]});
+    if(error?.code==='40001')throw Error('The estimate changed. Review the carried quantities, then try again.');
+    if(error)throw error;
+    requireBeta();acceptSharedEstimate({...latest,...data});channel?.postMessage('saved');
+   }finally{saving.current=false;}
+  };
   const editor=betaAvailable&&<Suspense fallback={<p>Loading Assemblies…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} loadAssemblies={assemblyTools?.loadAssemblies} recipeClient={assemblyTools?.recipeClient} recipeDivision={division} assemblyDocument={document} workspaceRef={betaActionsRef} workspaceTools={betaTools}
    onUseAssemblyAsNew={assemblyTools?(assembly)=>useDrawingAssembly(assembly,null):undefined}
    renderWorkspaceTools={({assemblies,tools,onUseMaterial,itemLabel})=><EstimatorRibbon workspaceNavigation={workspaceNav('assemblies')} actorId={permissions.userId} catalogue={catalogue} onUseMaterial={onUseMaterial} itemLabel={itemLabel} actions={workspaceFavoriteCommands(workspaceActions,'Beta')}
-    tabs={[{id:'files',label:'Files',content:betaTools},{id:'tools',label:'Tools',content:tools},...(assemblies?[{id:'assemblies',label:'Assemblies',content:assemblies}]:[])]}/>}
-   selectedSharedItemId={linkedSelection.forRole('Beta')?.id} selectedSharedItemToken={linkedSelection.forRole('Beta')?.token} onSelectSharedItem={id=>linkedSelection.select('Beta',id)} sharedItems={sharedItems} publishSharedWork={canSyncShared?publishSharedWork:undefined} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):(options)=>{openCounter({...makeCounterRequest(),workItemId:options?.workItemId,reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(estimatePath,{replace:true,state:location.state}):setBetaKey(null)}/></Suspense>;
-  const counterPreview=inApp&&betaAvailable&&selectedBetaKey&&<CounterPreview key={'counter-preview:'+selectedBetaKey} storageKey={selectedBetaKey}/>;
+    tabs={[{id:'files',label:'Files',content:betaTools},{id:'tools',label:'Tools',content:tools},...(assemblies?[{id:'assemblies',label:'Assemblies',content:assemblies}]:[]),{id:'view',label:'View',content:counterPreview}]}/>}
+   selectedSharedItemId={linkedSelection.forRole('Beta')?.id} selectedSharedItemToken={linkedSelection.forRole('Beta')?.token} onSelectSharedItem={id=>linkedSelection.select('Beta',id)} sharedItems={sharedItems} publishSharedWork={canSyncShared?publishSharedWork:undefined} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):(options)=>{navigate(drawingsPath,{state:{...location.state,countWorkItemId:options?.workItemId}});return Promise.resolve({level:'opening',message:'Opening Drawings…'});}} onClose={()=>detachedBeta?navigate(estimatePath,{replace:true,state:location.state}):setBetaKey(null)}/></Suspense>;
   if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack" aria-label="Assemblies view">
    {error&&<p role="alert">{error}</p>}
-   {counterPreview}
    {editor||<p>Assemblies is unavailable for this estimate or account. <Link to={standardPath}>Return to Estimate</Link></p>}
   </section>;
-  if(counterDesk)return <section className="workspace-stack" aria-label="Drawings view">
-   <h2>{document.name||'Untitled estimate'} · Drawings</h2>
-   {packageKey!==selected.estimate_id&&<>{workspaceNav('drawings')}{counterTools}</>}
-   {!betaAvailable?<p>Drawings is unavailable for this estimate or account. <Link to={standardPath}>Return to Estimate</Link></p>:!deskReady?<p>{navigator.locks?'Waiting for the existing Drawings window to close.':'This browser cannot coordinate a dedicated Counter window. Try Edge or Chrome.'}</p>:<>
-    <p>Use a saved drawing package and choose the work item you’re counting. Counts in the other windows are a preview, not changes to pricing.</p>
-    <button className="secondary-button" type="button" onClick={()=>openCounter({...makeCounterRequest(),reply:()=>{}})}>Open Drawings</button>
-    {packageKey===selected.estimate_id&&<EstimatePackageDialog modern={betaAvailable} workspaceNavigation={workspaceNav('drawings')} catalogue={betaAvailable?catalogue:undefined} workspaceActions={workspaceActions} assemblyTools={assemblyTools} desk workspaceRef={counterActionsRef} workspaceTools={counterTools} selectedSharedItemId={linkedSelection.forRole('Counter')?.id} selectedSharedItemToken={linkedSelection.forRole('Counter')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Counter',id):undefined} resume={counterResume} readPosition={getCounterPosition} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&!officialApproved} onClose={()=>{setReopenInlineCoverage(false);setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCreateWorkItem={canSyncShared?(name)=>publishSharedWork({name,id:crypto.randomUUID()}):undefined} onCoverageSaved={()=>{setCoverageRefresh(n=>n+1);sharedBus.current?.postMessage('coverage saved');}} onCountPreview={sendDrawingPreview}/>}
-   </>}
+  if(counterDesk)return <section className="workspace-stack estimator-drawings-page" aria-label="Drawings view">
+   <header className="estimator-drawings-heading"><h2>Drawings</h2><p>{document.name||'Untitled estimate'}</p></header>
+   {error&&<p role="alert">{error}</p>}
+   {!betaAvailable?<p>Drawings is unavailable for this estimate or account. <Link to={standardPath}>Return to Estimate</Link></p>
+    :!deskReady?<><EstimatorRibbon workspaceNavigation={workspaceNav('drawings')} actorId={permissions.userId}/><p>Drawings is already open for this estimate. Close the other Drawings view to continue here.</p></>
+    :packageKey===selected.estimate_id&&<EstimatePackageDialog key={scope+':'+selected.estimate_id} workspaceNavigation={workspaceNav('drawings')} catalogue={betaAvailable?catalogue:undefined} workspaceActions={workspaceActions} assemblyTools={assemblyTools} pageView workspaceRef={counterActionsRef} workspaceTools={counterTools} selectedSharedItemId={linkedSelection.forRole('Counter')?.id} selectedSharedItemToken={linkedSelection.forRole('Counter')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Counter',id):undefined} resume={counterResume} readPosition={getCounterPosition} onRememberPosition={rememberCounterPosition} client={client} estimate={selected} defaultJob={associatedJob?.id} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCreateWorkItem={canSyncShared?(name)=>publishSharedWork({name,id:crypto.randomUUID()}):undefined} onCoverageSaved={()=>{setCoverageRefresh(n=>n+1);sharedBus.current?.postMessage('coverage saved');}} onApplyQuantities={canSyncShared?applyDrawingsToEstimate:undefined} onCountPreview={sendDrawingPreview}/>}
   </section>;
   return <section className="workspace-stack">
    {error&&<p role="alert">{error}</p>}
    {estimateRibbon}
    {modernSupported&&legacy&&<nav className="estimator-workspace-nav" aria-label="Estimator views"><span aria-current="page">Legacy</span><Link to={standardPath} state={location.state}>Return to Estimate workspace</Link></nav>}
-   {counterPreview}
    {betaAvailable&&<ElectricalBetaPreview key={'beta-drafts:'+selectedBetaKey} storageKey={selectedBetaKey}/>}
    {betaKey===selectedBetaKey&&editor}
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
@@ -796,7 +808,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
     await saveDrawingEstimateChange(document=>applyTakeoffQuantities(document,changes),allowDirtySave);
    }:undefined}/>}
    {officialPending&&permissions.canApproveEstimates&&<button type="button" className="secondary-button" onClick={()=>switchView('review')}>Review submission</button>}
-   <EditorFrame fitViewport onOpenPackages={!personalMode&&document.blankSlateVersion===1?()=>setPackageKey(selected.estimate_id):undefined} drawingCounts={coverageSummary?.id===selected.estimate_id?coverageSummary:undefined} key={selected.estimate_id||selected.personal_id} drawingEditorRef={drawingEditorRef} workspaceTools={estimateTools} estimateLabel={betaAvailable?'HQ / Estimate':modernSupported&&legacy?'HQ / Legacy':undefined} selectedSharedItemId={linkedSelection.forRole('Estimate')?.id} selectedSharedItemToken={linkedSelection.forRole('Estimate')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Estimate',id):undefined} syncSharedWork={syncSharedWork} estimateRevision={selected.revision} recipeClient={!personalMode&&permissions.canEstimate&&!officialPending&&!officialApproved?recipeSessionClient:undefined} recipeDivision={division} onLoadPricingMaterials={!personalLocked&&!officialPending&&!officialApproved?loadPricingMaterials:undefined} document={document} onLoadLibraryRates={loadLibraryRates} onSave={save} onApprove={personalMode?undefined:approve} approvedSnapshot={approvedSnapshot} onCatalogueMaterial={!personalMode&&permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={personalMode?undefined:archiveAssembly} onArchiveEstimate={!personalMode&&!officialPending&&permissions.canArchiveRecords?archiveEstimate:undefined} onCreateRevision={personalMode?undefined:createRevision} version={selected.estimates?.version_number||1} onOpenOriginal={!personalMode&&selected.estimates?.revision_of?()=>{const original=rows.find(r=>r.estimate_id===selected.estimates.revision_of);if(!original){setError('The previous version is unavailable. Return to All estimates and refresh.');return;}openRecord(original);}:undefined} permissions={{...permissions,personalOnly:personalMode,personalLocked:personalLocked||officialPending,canApproveEstimates:permissions.canApproveEstimates&&!officialPending}} onDirty={markDirty} onExit={exit} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} accountingClient={client} handoffClient={personalMode?undefined:client} onHandoff={personalMode?undefined:submitHandoff} onOpenHandoff={personalMode?undefined:openHandoff} existingHandoff={personalMode?null:handoffs[selected.estimate_id]} checklistConfig={checklistConfig} onReloadChecklist={reloadChecklist} canManageChecklist={!personalMode&&permissions.canEditCatalog} isDeveloper={permissions.canAccessDeveloper} onChecklistDefinition={personalMode?undefined:saveChecklistDefinition} associatedJob={personalMode?null:associatedJob} onOpenJob={personalMode?undefined:()=>openHandoff(handoffs[selected.estimate_id])}/>
+   <EditorFrame fitViewport onOpenPackages={!personalMode&&document.blankSlateVersion===1?openPackages:undefined} drawingCounts={coverageSummary?.id===selected.estimate_id?coverageSummary:undefined} key={selected.estimate_id||selected.personal_id} drawingEditorRef={drawingEditorRef} workspaceTools={estimateTools} estimateLabel={betaAvailable?'HQ / Estimate':modernSupported&&legacy?'HQ / Legacy':undefined} selectedSharedItemId={linkedSelection.forRole('Estimate')?.id} selectedSharedItemToken={linkedSelection.forRole('Estimate')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Estimate',id):undefined} syncSharedWork={syncSharedWork} estimateRevision={selected.revision} recipeClient={!personalMode&&permissions.canEstimate&&!officialPending&&!officialApproved?recipeSessionClient:undefined} recipeDivision={division} onLoadPricingMaterials={!personalLocked&&!officialPending&&!officialApproved?loadPricingMaterials:undefined} document={document} onLoadLibraryRates={loadLibraryRates} onSave={save} onApprove={personalMode?undefined:approve} approvedSnapshot={approvedSnapshot} onCatalogueMaterial={!personalMode&&permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={personalMode?undefined:archiveAssembly} onArchiveEstimate={!personalMode&&!officialPending&&permissions.canArchiveRecords?archiveEstimate:undefined} onCreateRevision={personalMode?undefined:createRevision} version={selected.estimates?.version_number||1} onOpenOriginal={!personalMode&&selected.estimates?.revision_of?()=>{const original=rows.find(r=>r.estimate_id===selected.estimates.revision_of);if(!original){setError('The previous version is unavailable. Return to All estimates and refresh.');return;}openRecord(original);}:undefined} permissions={{...permissions,personalOnly:personalMode,personalLocked:personalLocked||officialPending,canApproveEstimates:permissions.canApproveEstimates&&!officialPending}} onDirty={markDirty} onExit={exit} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} accountingClient={client} handoffClient={personalMode?undefined:client} onHandoff={personalMode?undefined:submitHandoff} onOpenHandoff={personalMode?undefined:openHandoff} existingHandoff={personalMode?null:handoffs[selected.estimate_id]} checklistConfig={checklistConfig} onReloadChecklist={reloadChecklist} canManageChecklist={!personalMode&&permissions.canEditCatalog} isDeveloper={permissions.canAccessDeveloper} onChecklistDefinition={personalMode?undefined:saveChecklistDefinition} associatedJob={personalMode?null:associatedJob} onOpenJob={personalMode?undefined:()=>openHandoff(handoffs[selected.estimate_id])}/>
 
   </section>;
  }

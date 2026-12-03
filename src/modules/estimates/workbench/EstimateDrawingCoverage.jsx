@@ -59,7 +59,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspaceActions,actorId,client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,workspaceNavigation,modern=true}){
+export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspaceActions,actorId,client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem,workspaceNavigation,pageView=false,modern=true}){
  const [preferences,setPreferences]=useDrawingCoveragePreferences(actorId);
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
@@ -629,10 +629,10 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,workspa
  const workspaceCommands=workspaceFavoriteCommands(workspaceActions,'Counter');
  const ribbonSaveCommands=workspaceCommands.length?workspaceCommands:[{...saveAction,id:'save',label:'Save'}];
  return <section className="coverage-controls">
-  <div className="coverage-toolbar coverage-actions" role="group" aria-label="Drawings header">
+  {!pageView&&<div className="coverage-toolbar coverage-actions" role="group" aria-label="Drawings header">
    <h2 id="estimate-package-title">Drawings</h2>
    <button type="button" disabled={busy} onClick={onClose}>Close</button>
-  </div>
+  </div>}
   {modern?<EstimatorRibbon drawingSettings workspaceNavigation={workspaceNavigation} preferences={preferences} setPreferences={setPreferences} tabs={tabs} catalogue={catalogue}
    actions={[...modeActions,fitAction,undoAction,redoAction,selectItemAction,totalAction,...ribbonSaveCommands]}/>
    :<>{workspaceNavigation&&<div className="estimator-workspace-navigation">{workspaceNavigation}</div>}{fileControls}{viewControls}
