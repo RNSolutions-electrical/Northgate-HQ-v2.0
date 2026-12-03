@@ -55,7 +55,7 @@ test('Count uses standard drawing coverage without creating marks or applying es
  const beta=read('ElectricalBeta.jsx'),route=read('WorkbenchRoute.jsx'),pkg=read('EstimatePackageDialog.jsx'),drawing=read('EstimateDrawingCoverage.jsx');
  assert.match(beta,/onClick=\{countDrawing\} disabled=\{counterBusy\}>Count/);
  assert.doesNotMatch(beta,/countMode=\{counting\}/);
- assert.match(route,/if\(detachedBeta\|\|!counterRouteKey\)return;\s*return listenForCounter/);
+ assert.match(route,/if\(detachedBeta\|\|!counterBusKey\|\|\(inApp&&!deskReady\)\)return;\s*return listenForCounter/);
  assert.match(pkg,/<EstimateDrawingCoverage[^\n]+preferCount=\{preferCount\}/);
  const effect=drawing.slice(drawing.indexOf('const handledCounter='),drawing.indexOf('const counts='));
  assert.match(effect,/setMode\('count'\)/);

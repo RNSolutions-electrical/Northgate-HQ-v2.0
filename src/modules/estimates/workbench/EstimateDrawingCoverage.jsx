@@ -1,3 +1,4 @@
+import {drawingCountPreview} from '../app/estimatorApp.mjs';
 import {changeTakeoffGroup,filterSheetMarks,takeoffUpdate} from './takeoffPanel.mjs';
 import {isLinearWorkItem} from './drawingCoverage.mjs';
 import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem,numberRuns,runChoices,runMidpoint,nearestRun,translateRun} from './linearTakeoff.mjs';
@@ -46,7 +47,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest}){
+export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.length===1?eligible[0].id:'';};
  const [item,setItem]=useState(()=>preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState(preferCount&&!readOnly?'count':'pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
@@ -242,6 +243,11 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   return()=>{el.removeEventListener('wheel',wheel);owner.removeEventListener('keydown',keyboard);owner.removeEventListener('pointerdown',releaseField);};
  },[]);
  useEffect(()=>{onDirty(dirty);return()=>onDirty(false);},[dirty,onDirty]);
+ useEffect(()=>{
+  if(!onCountPreview||revision===null)return;
+  onCountPreview(drawingCountPreview(active,marks,entry.files?.[file]?.sheets?.[page-1]?.label||'Sheet '+page,dirty));
+ },[onCountPreview,active,marks,entry,file,page,dirty,revision]);
+ useEffect(()=>()=>onCountPreview?.(null),[onCountPreview]);
  function change(next){
   const currentItems=new Set(work.map(w=>w.id));
   setHistory(h=>{

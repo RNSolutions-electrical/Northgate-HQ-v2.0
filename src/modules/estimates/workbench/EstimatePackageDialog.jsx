@@ -19,7 +19,7 @@ function downloadBlob(blob,name){
  const url=URL.createObjectURL(blob),link=document.createElement('a');
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest}){
+export default function EstimatePackageDialog({client,estimate,approved,defaultJob,canCreate,onClose,assertCurrent,onApplyQuantities,onCreateWorkItem,onCoverageSaved,estimateDirty,counterRequest,desk=false,onCountPreview}){
  const dialog=useRef(null),{user}=useUser();
  async function getGeneratedBy(db){
   if(!user?.id)throw Error('Sign in before generating a drawing PDF.');
@@ -134,8 +134,8 @@ export default function EstimatePackageDialog({client,estimate,approved,defaultJ
   if(busy)return;
   if(!coverageDirty||window.confirm('Close without saving drawing marks?'))onClose();
  }
- return <dialog ref={dialog} className={coverage?'estimate-coverage-dialog':undefined} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
-  {coverage?<EstimateDrawingCoverage key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount?null:counterRequest}/>:<>
+ return <dialog ref={dialog} className={[coverage?'estimate-coverage-dialog':'',desk?'est-counter-desk':''].filter(Boolean).join(' ')} aria-labelledby="estimate-package-title" onCancel={e=>{e.preventDefault();close();}} style={{maxWidth:coverage?1350:760,width:'calc(100% - 32px)',maxHeight:'90vh'}}>
+  {coverage?<EstimateDrawingCoverage key={coverage.id} getGeneratedBy={getGeneratedBy} client={client} entry={coverage} estimate={approved?.workbench_document?{...estimate,document:approved.workbench_document}:estimate} readOnly={!canCreate||!!approved} onBack={()=>{if(counterRequest)handledCounter.current=counterRequest.id;setCoverage(null);setPreferCount(false);}} onClose={close} onDirty={setCoverageDirty} onApplyQuantities={onApplyQuantities} onCreateWorkItem={onCreateWorkItem} estimateDirty={estimateDirty} onSaved={onCoverageSaved} preferCount={preferCount} onCountPreview={onCountPreview} counterRequest={handledCounter.current===counterRequest?.id&&!preferCount?null:counterRequest}/>:<>
   <h2 id="estimate-package-title">Estimate packages</h2>
   <p>Version {version} · Saved draft state {saveRevision}. The drawing basis and PDFs are frozen when a package is created.</p>
   {canCreate&&<fieldset disabled={busy}>

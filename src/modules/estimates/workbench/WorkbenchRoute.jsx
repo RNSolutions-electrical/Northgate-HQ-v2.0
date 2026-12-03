@@ -1,3 +1,5 @@
+import {CounterPreview,EstimatorInstall,openEstimatorCompanion,useCounterPublisher} from '../app/EstimatorAppControls.jsx';
+import {estimatorWindowPath,isEstimatorWindow} from '../app/estimatorApp.mjs';
 import { WorkspaceLoading } from '../../../components/ui/WorkspaceLoading.jsx';
 import {applyTakeoffQuantities} from './takeoffPanel.mjs';
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
@@ -5,7 +7,7 @@ import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
 import {createDrawingWorkDraft,originalFromArchive} from './drawingCoverage.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {isBetaEnabled} from './electricalBeta.mjs';
-import {betaRoute,betaStorageKey} from './electricalBetaSync.mjs';
+import {betaRoute,betaStorageKey,claimBetaWriter} from './electricalBetaSync.mjs';
 import {listenForCounter,makeCounterRequest,requestCounter} from './electricalCounterHandoff.mjs';
 import ElectricalBetaPreview from './ElectricalBetaPreview.jsx';
 import {bindTokenToActor} from '../../dwelling-load/sessionSafety.js';
@@ -66,6 +68,11 @@ function EditorFrame({document,onSave,onApprove,approvedSnapshot,permissions,onD
 }
 export default function WorkbenchRoute({libraryOnly=false}){
  const location=useLocation(),navigate=useNavigate(),{estimateId}=useParams();
+ const inApp=isEstimatorWindow(import.meta.env.VITE_APP_ENV,location.pathname,location.search,window.matchMedia('(display-mode: standalone)').matches);
+ const counterDesk=inApp&&new URLSearchParams(location.search).get('estimatorView')==='counter';
+ const appHref=useHref(estimatorWindowPath(location,'estimate'));
+ const appBetaHref=useHref(estimatorWindowPath(location,'beta'));
+ const appCounterHref=useHref(estimatorWindowPath(location,'counter'));
  const betaPopoutHref=useHref(betaRoute(location,true));
  const detachedBeta=new URLSearchParams(location.search).get('electricalBeta')==='popout';
  const permissions=usePermissions(),{getToken,userId:recipeActorId}=useAuth();
@@ -113,6 +120,14 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const allowBeta=!!selected?.estimate_id&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA)&&!personalMode&&division==='Electrical'&&permissions.canEstimate&&permissions.canAccessDeveloper&&!!recipeActorId;
  const counterRouteKey=allowBeta?betaStorageKey(recipeActorId,selected.estimate_id):null;
  const [counterRequest,setCounterRequest]=useState(null);
+ const [activeDeskKey,setActiveDeskKey]=useState(null);
+ const deskReady=counterDesk&&!!counterRouteKey&&activeDeskKey===counterRouteKey;
+ useEffect(()=>{
+  if(!counterDesk||!counterRouteKey||!navigator.locks)return;
+  return claimBetaWriter(navigator.locks,counterRouteKey+':drawing-desk',()=>setActiveDeskKey(counterRouteKey),()=>{});
+ },[counterDesk,counterRouteKey]);
+ const sendDrawingPreview=useCounterPublisher(counterRouteKey,deskReady);
+ const counterBusKey=counterRouteKey&&(inApp?counterRouteKey+':app':counterRouteKey);
  const openCounter=useCallback(request=>{
   if(recipeActor.current!==recipeActorId||active.current?.estimate_id!==selected?.estimate_id){request.reply('fallback','Open the same estimate first.');return;}
   if(saving.current||submitting.current||reviewing.current){request.reply('fallback','Wait for the estimate operation to finish, then try Count again.');return;}
@@ -121,9 +136,12 @@ export default function WorkbenchRoute({libraryOnly=false}){
   setPackageKey(selected.estimate_id);
  },[counterRouteKey,recipeActorId,selected?.estimate_id]);
  useEffect(()=>{
-  if(detachedBeta||!counterRouteKey)return;
-  return listenForCounter(counterRouteKey,openCounter);
- },[counterRouteKey,detachedBeta,openCounter]);
+  if(detachedBeta||!counterBusKey||(inApp&&!deskReady))return;
+  return listenForCounter(counterBusKey,openCounter);
+ },[counterBusKey,detachedBeta,inApp,deskReady,openCounter]);
+ useEffect(()=>{
+  if(deskReady)openCounter({...makeCounterRequest(),reply:()=>{}});
+ },[deskReady,openCounter]);
 
  const [coverageRefresh,setCoverageRefresh]=useState(0),[coverageSummary,setCoverageSummary]=useState(null);
  const [checklistConfig,setChecklistConfig]=useState(null);
@@ -574,17 +592,32 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const assertPackageCurrent=()=>{
    if(dirty.current||saving.current||active.current?.estimate_id!==selected.estimate_id||active.current?.revision!==selected.revision)throw Error('Save or reopen the estimate before using the saved drawing basis. Unsaved changes are not included.');
   };
-  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(selectedBetaKey,options):()=>{openCounter({...makeCounterRequest(),reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
+  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):()=>{openCounter({...makeCounterRequest(),reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(inApp?estimatorWindowPath(location,'estimate'):betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
   if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack" aria-label="Electrical Beta separate tab">
    {error&&<p role="alert">{error}</p>}
+   {inApp&&selectedBetaKey&&<CounterPreview key={selectedBetaKey} storageKey={selectedBetaKey}/>}
    {editor||<p>Electrical Beta is unavailable for this estimate or account.</p>}
+  </section>;
+  if(counterDesk)return <section className="workspace-stack" aria-label="Drawing Counter window">
+   <h2>{document.name||'Untitled estimate'} · Drawing Counter</h2>
+   {!betaAvailable?<p>Counter workspace access is unavailable.</p>:!deskReady?<p>{navigator.locks?'Waiting for the existing Counter window to close.':'This browser cannot coordinate a dedicated Counter window. Try Edge or Chrome.'}</p>:<>
+    <p>Use a saved drawing package and choose the work item you’re counting. Counts in the other windows are a preview, not changes to pricing.</p>
+    <button className="secondary-button" type="button" onClick={()=>openCounter({...makeCounterRequest(),reply:()=>{}})}>Open drawing counter</button>
+    {packageKey===selected.estimate_id&&<EstimatePackageDialog desk client={client} estimate={selected} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&!officialApproved} onClose={()=>{setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCountPreview={sendDrawingPreview}/>}
+   </>}
   </section>;
   return <section className="workspace-stack">
    {error&&<p role="alert">{error}</p>}
    {betaAvailable&&<div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
     <button type="button" className="secondary-button" aria-expanded={betaKey===selectedBetaKey} onClick={()=>setBetaKey(v=>v===selectedBetaKey?null:selectedBetaKey)}>Electrical Beta</button>
-    {globalThis.navigator?.locks&&<a className="secondary-button" href={betaPopoutHref} target="_blank" rel="noopener noreferrer" onClick={()=>setBetaKey(null)}>Open Beta in new tab</a>}
+    {!inApp&&globalThis.navigator?.locks&&<a className="secondary-button" href={betaPopoutHref} target="_blank" rel="noopener noreferrer" onClick={()=>setBetaKey(null)}>Open Beta in new tab</a>}
+    {!inApp&&<><EstimatorInstall/><a className="secondary-button" href={appHref} target="_blank" rel="noopener noreferrer">Try clean workspace</a></>}
+    {inApp&&<div className="est-app-launch">
+     <a className="secondary-button" href={appCounterHref} target="_blank" rel="noopener noreferrer" onClick={openEstimatorCompanion}>Open Counter window</a>
+     {globalThis.navigator?.locks&&<a className="secondary-button" href={appBetaHref} target="_blank" rel="noopener noreferrer" onClick={event=>{setBetaKey(null);openEstimatorCompanion(event);}}>Open Beta window</a>}
+    </div>}
    </div>}
+   {inApp&&selectedBetaKey&&<CounterPreview key={selectedBetaKey} storageKey={selectedBetaKey}/>}
    {betaAvailable&&<ElectricalBetaPreview key={selectedBetaKey} storageKey={selectedBetaKey}/>}
    {betaKey===selectedBetaKey&&editor}
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
@@ -604,6 +637,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  }
  return <section className="workspace-stack">
   <WorkspaceHeader eyebrow="Workspace" title={reviewMode?'Estimate review queue':personalMode?'My Estimates':division+' Estimates'} description={reviewMode?'Review exact submitted payloads before promoting, returning, or declining them.':personalMode?'Private working estimates remain unpublished until submitted for review.':'Build pricing, prepare a client proposal, and retain approved versions.'} descriptionIsDiagnostic={false} actions={<><span className="estimate-workbench-directory-links">{!personalOnly&&view!=='official'&&<button className="secondary-button" type="button" onClick={()=>switchView('official')}>Official estimates</button>}{!personalOnly&&view!=='personal'&&<button className="secondary-button" type="button" onClick={()=>switchView('personal')}>My Estimates</button>}{permissions.canApproveEstimates&&view!=='review'&&<button className="secondary-button" type="button" onClick={()=>switchView('review')}>Review submissions</button>}{!personalMode&&!reviewMode&&<button className="secondary-button" type="button" onClick={()=>navigate('/estimates/assemblies')}>Assembly library</button>}</span><button className="secondary-button" type="button" onClick={reload}><RefreshCw size={16}/>Refresh</button></>}/>
+  {import.meta.env.VITE_APP_ENV==='staging'&&permissions.canEstimate&&permissions.canAccessDeveloper&&<EstimatorInstall/>}
   {error&&<p role="alert">{error}</p>}
   {workflow.error&&<p role="alert">{workflow.error}</p>}
   {workflow.success&&<p role="status">{workflow.success}</p>}

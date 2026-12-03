@@ -12,6 +12,12 @@ const clerkPublishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY;
 const appEnvironment = validateRuntimeEnvironment(import.meta.env, import.meta.env.DEV);
 
 if (appEnvironment === 'staging') document.title = '[STAGING] Northgate HQ';
+if (appEnvironment==='staging'&&/^\/(?:northgate\/)?estimates(?:\/|$)/.test(window.location.pathname)){
+  const link=document.createElement('link');link.rel='manifest';link.href='/estimator-app/manifest.webmanifest';
+  link.dataset.estimatorManifest='';document.head.append(link);
+  window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();window.__hqEstimatorInstallPrompt=event;});
+}
+
 if (appEnvironment === 'development') document.title = '[DEVELOPMENT] Northgate HQ';
 
 if (!clerkPublishableKey) {
