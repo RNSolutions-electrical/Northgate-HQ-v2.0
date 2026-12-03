@@ -593,9 +593,10 @@ export default function WorkbenchRoute({libraryOnly=false}){
    if(dirty.current||saving.current||active.current?.estimate_id!==selected.estimate_id||active.current?.revision!==selected.revision)throw Error('Save or reopen the estimate before using the saved drawing basis. Unsaved changes are not included.');
   };
   const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):()=>{openCounter({...makeCounterRequest(),reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(inApp?estimatorWindowPath(location,'estimate'):betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
+  const counterPreview=inApp&&betaAvailable&&selectedBetaKey&&<CounterPreview key={'counter-preview:'+selectedBetaKey} storageKey={selectedBetaKey}/>;
   if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack" aria-label="Electrical Beta separate tab">
    {error&&<p role="alert">{error}</p>}
-   {inApp&&selectedBetaKey&&<CounterPreview key={selectedBetaKey} storageKey={selectedBetaKey}/>}
+   {counterPreview}
    {editor||<p>Electrical Beta is unavailable for this estimate or account.</p>}
   </section>;
   if(counterDesk)return <section className="workspace-stack" aria-label="Drawing Counter window">
@@ -617,8 +618,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
      {globalThis.navigator?.locks&&<a className="secondary-button" href={appBetaHref} target="_blank" rel="noopener noreferrer" onClick={event=>{setBetaKey(null);openEstimatorCompanion(event);}}>Open Beta window</a>}
     </div>}
    </div>}
-   {inApp&&selectedBetaKey&&<CounterPreview key={selectedBetaKey} storageKey={selectedBetaKey}/>}
-   {betaAvailable&&<ElectricalBetaPreview key={selectedBetaKey} storageKey={selectedBetaKey}/>}
+   {counterPreview}
+   {betaAvailable&&<ElectricalBetaPreview key={'beta-drafts:'+selectedBetaKey} storageKey={selectedBetaKey}/>}
    {betaKey===selectedBetaKey&&editor}
    {personalMode&&<PersonalEstimateSubmission key={'submission:'+selected.personal_id} routeKey={location.key} locked={personalLocked} promoted={selected.estimates?.status==='promoted'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitPersonal}/>}
    {!personalMode&&permissions.canEstimate&&<PersonalEstimateSubmission key={'submission:'+selected.estimate_id} routeKey={location.key} locked={officialPending||officialApproved} lockedLabel={officialApproved?'Approved estimate':'Submitted for review'} lockedMessage={officialApproved?'Approved snapshot retained in Estimates. Linking to a destination is optional.':'This saved estimate is locked while awaiting a review decision.'} workflow={workflow} onReason={reason=>setWorkflow(current=>({...current,reason,error:'',success:''}))} onSubmit={submitOfficial}/>}

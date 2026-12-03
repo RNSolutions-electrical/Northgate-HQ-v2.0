@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {drawingPreviewChannel,estimatorManifestPath} from './estimatorApp.mjs';
 import './estimator-app.css';
 
@@ -23,7 +23,8 @@ export function EstimatorInstall(){
 }
 
 export function CounterPreview({storageKey}){
- const [data,setData]=useState(null);
+ const [data,setData]=useState(null),[visible,setVisible]=useState(false);
+ const previewId=useId();
  useEffect(()=>{
   setData(null);
   if(!storageKey||!window.BroadcastChannel)return;
@@ -39,9 +40,16 @@ export function CounterPreview({storageKey}){
   ch.postMessage({type:'request'});
   return()=>{clearTimeout(expires);ch.close();};
  },[storageKey]);
- return <div className="est-count-preview" role="status">
+ return <div className="est-count-control">
+  <button type="button" className="secondary-button" aria-expanded={visible} aria-controls={previewId} onClick={()=>setVisible(value=>!value)}>
+   {visible?'Hide counter preview':'Show counter preview'}
+  </button>
+  <div id={previewId}>
+  {visible&&<div className="est-count-preview" role="status">
   {data ? (data.item ? <><strong>{data.item}: {data.quantity} counted</strong>{data.sheet&&' · '+data.sheet} · {data.dirty?'Unsaved drawing marks':'Drawing count'} · not applied to pricing</>
     : <>Drawing counter connected. Choose a work item in the Counter window.</>) : <>No drawing counter connected.</>}
+  </div>}
+  </div>
  </div>;
 }
 export function useCounterPublisher(key,enabled){

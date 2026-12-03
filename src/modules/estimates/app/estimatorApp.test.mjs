@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {estimatorManifest,isEstimatorWindow,estimatorWindowPath,drawingCountPreview,drawingPreviewChannel} from './estimatorApp.mjs';
 
 test('installed app is scoped to staging Estimates, with standalone launch and standard icons',()=>{
@@ -24,4 +25,16 @@ test('only unit counter marks for the selected work item are previewed, includin
  assert.deepEqual(drawingCountPreview(active,items,'E101',true),{item:'Device',quantity:1,sheet:'E101',dirty:true});
  assert.equal(drawingCountPreview(active,items.slice(1),'E101',true).quantity,0);
  assert.equal(drawingCountPreview(null,items,'E101',false).quantity,null);
+});
+
+test('counter preview starts hidden without unsubscribing and uses its own React identity',()=>{
+ const controls=readFileSync(new URL('./EstimatorAppControls.jsx',import.meta.url),'utf8');
+ const route=readFileSync(new URL('../workbench/WorkbenchRoute.jsx',import.meta.url),'utf8');
+ assert.match(controls,/\[visible,setVisible\]=useState\(false\)/);
+ assert.match(controls,/aria-expanded=\{visible\}/);
+ assert.match(controls,/\{visible&&<div className="est-count-preview" role="status">/);
+ assert.match(controls,/ch\.postMessage\(\{type:'request'\}\);[\s\S]*?\},\[storageKey\]\)/);
+ assert.equal((route.match(/<CounterPreview\b/g)||[]).length,1);
+ assert.match(route,/<CounterPreview key=\{'counter-preview:'\+selectedBetaKey\}/);
+ assert.match(route,/<ElectricalBetaPreview key=\{'beta-drafts:'\+selectedBetaKey\}/);
 });
