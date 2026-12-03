@@ -63,3 +63,17 @@ test('Beta and Estimate materials share stable IDs and Beta never duplicates or 
  assert.throws(()=>saveSharedWorkMaterials(deleted,{id,betaRun:{lines:[{...beta,qty:3}]}}),/Estimate-side edit/);
  assert.throws(()=>saveSharedWorkMaterials({...result,entries:[{items:[{id}]}]},command),/not a new estimate draft/);
 });
+
+test('remote material additions can enter an open estimate draft without overwriting its unsaved native lines',async()=>{
+ const {rebaseOpenDraftMaterials}=await import('./sharedWorkItems.mjs');
+ const id=crypto.randomUUID(),rowId=crypto.randomUUID(),nativeId=crypto.randomUUID();
+ const start=saveSharedWorkName(base(),{id,name:'Open draft'});
+ const material={id:rowId,name:'Beta connector',qty:1,price:1,hours:0.1};
+ const fresh=saveSharedWorkMaterials(start,{id,betaRun:{lines:[material]}});
+ const open=structuredClone(start.blankWorkDrafts[0]);open.item.lines.push({id:nativeId,name:'Unsaved estimate material'});
+ const rebased=rebaseOpenDraftMaterials(start,fresh,open);
+ assert.deepEqual(rebased.item.lines.map(line=>line.id),[nativeId,rowId]);
+ const later=saveSharedWorkMaterials(fresh,{id,betaRun:{lines:[{...material,qty:2}]}});
+ rebased.item.lines.find(line=>line.id===rowId).price=3;
+ assert.equal(rebaseOpenDraftMaterials(fresh,later,rebased),null);
+});

@@ -48,7 +48,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
  return <polyline key={mark.id} points={mark.points.map(p=>p.map(v=>v*1000).join(',')).join(' ')} fill="none" stroke={c} strokeOpacity=".38" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round"/>;
 }
 
-export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition}){
+export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview,workspaceRef,workspaceTools,resume,onRememberPosition,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
  const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
  const {file:resumeFile,page:resumePage}=drawingStartPage(entry.files,resume);
@@ -108,7 +108,19 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
  }
  const sequence=useMemo(()=>counterSequence(marks),[marks]);
  const active=work.find(w=>w.id===item),mutable=!readOnly&&!busy&&revision!==null;
- const handledCounter=useRef(null);
+ const handledCounter=useRef(null),followedSelection=useRef(null);
+ const selectSharedWork=id=>{setItem(id);if(id)onSelectSharedItem?.(id);};
+ useEffect(()=>{
+  if(!selectedSharedItemId||!selectedSharedItemToken||followedSelection.current===selectedSharedItemToken)return;
+  const target=work.find(w=>w.id===selectedSharedItemId);
+  if(!target||busy||gesture.current||path.length||calibrating||working||movingRun||runEdit||groupEdit||selectedIds.length||newOpen)return;
+  followedSelection.current=selectedSharedItemToken;
+  if(item!==target.id){
+   setItem(target.id);
+   if(mode==='count'&&isLinearWorkItem(target))setMode('pan');
+   setStatus('Selected '+target.name+' from another estimator window.');
+  }
+ },[selectedSharedItemId,selectedSharedItemToken,work,busy,path,calibrating,working,movingRun,runEdit,groupEdit,selectedIds,newOpen,item,mode]);
  useEffect(()=>{
   if(!counterPending(counterRequest)||handledCounter.current===counterRequest.id)return;
   const reply=(level,message)=>{handledCounter.current=counterRequest.id;counterRequest.reply(level,message);};
@@ -301,7 +313,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   e.preventDefault();if(!mutable||!onCreateWorkItem||!newName.trim())return;
   await op(async()=>{
    const id=await onCreateWorkItem(newName,estimateDirty===true);
-   setItem(id);clearSelection();setGroupEdit('');setMode('count');setNewOpen(false);setNewName('');
+   selectSharedWork(id);clearSelection();setGroupEdit('');setMode('count');setNewOpen(false);setNewName('');
    setStatus('Work item draft created. Add pricing in the estimate when ready.');
    pane.current?.focus({preventScroll:true});
   });
@@ -426,7 +438,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   try{await fn();}catch(e){setError(e.message);}finally{setBusy(false);}
  }
  function isolate(id){
-  setItem(id);setFilter(true);setLengthSource('');setGroupEdit('');setLinkRow('');leaveRun();clearSelection();
+  selectSharedWork(id);setFilter(true);setLengthSource('');setGroupEdit('');setLinkRow('');leaveRun();clearSelection();
  }
  function editTakeoffRow(row,asRun=!row.count){
   isolate(row.id);setGroupEdit(row.id);
@@ -493,7 +505,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
   </div>
   <div className="coverage-toolbar coverage-group" role="group" aria-label="Estimate controls">
    <strong>Estimate</strong>
-   <label>Work item <select value={item} onChange={e=>{setItem(e.target.value);clearSelection();setGroupEdit('');}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
+   <label>Work item <select value={item} onChange={e=>{selectSharedWork(e.target.value);clearSelection();setGroupEdit('');}}><option value="">Select work item</option>{work.map(w=><option key={w.id} value={w.id}>{(w.name||'Untitled work item')+(w.drawingDraft?' (draft)':'')}</option>)}</select></label>
    {onCreateWorkItem&&<button type="button" disabled={!mutable} aria-expanded={newOpen} onClick={()=>setNewOpen(v=>!v)}>New work item</button>}
    {isLinearWorkItem(active)?<p className="coverage-counts" aria-live="polite">Item total (whole set): {measuredLength||'—'} LF · Carried: {active.qty} LF</p>:<p className="coverage-counts" aria-live="polite">This sheet: {counts.page} · All sheets: {counts.total} · {active?.drawingDraft?'Draft':'Carried'} quantity: {active?.qty??'—'}</p>}
 

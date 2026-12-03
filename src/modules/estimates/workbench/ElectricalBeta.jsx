@@ -12,7 +12,7 @@ const input=(label,value,change,opts={})=><label>{label}<input {...opts} value={
 const select=(label,value,change,options)=><label>{label}<select value={value??''} onChange={e=>change(e.target.value)}>{options.map(o=><option key={o[0]} value={o[0]}>{o[1]}</option>)}</select></label>;
 const routeOptions=[['home','Home Run'],['conduit','Conduit Run'],['cable','Cable Run']];
 const kindOptions=[...routeOptions,['device','Device Assembly'],['light','Lighting & Fixture'],['equipment','Equipment Connection'],['custom','Custom Assembly']];
-export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,sharedItems=[],publishSharedWork,detached=false,workspaceRef,workspaceTools}){
+export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,sharedItems=[],publishSharedWork,detached=false,workspaceRef,workspaceTools,selectedSharedItemId,selectedSharedItemToken,onSelectSharedItem}){
  const [data,showData]=useState(()=>fromStorage(storageKey)),[active,setActive]=useState(''),[tab,setTab]=useState('Work Items'),[now,setNow]=useState(Date.now),[query,setQuery]=useState(''),[std,setStd]=useState(true),[drawing,setDrawing]=useState(false),[err,setErr]=useState(''),[newName,setNewName]=useState(''),[groupName,setGroupName]=useState(''),[chosen,setChosen]=useState([]),[undo,setUndo]=useState(null);
  const run=data.runs.find(r=>r.id===active),qResult=quoteReview(data.quotes);
  const [drawingSources,setDrawingSources]=useState([]),[drawingNote,setDrawingNote]=useState(''),[savingCopy,setSavingCopy]=useState(false),[copy,setCopy]=useState(null),[copyError,setCopyError]=useState('');
@@ -22,6 +22,9 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  const [lastRemoved,setLastRemoved]=useState(null);
  const [sharedStatus,setSharedStatus]=useState('');
  const [materialStatus,setMaterialStatus]=useState(null);
+ const [selectionHint,setSelectionHint]=useState(false);
+ const lastExternal=useRef(null),queuedExternal=useRef(null),followLatest=useRef(null),registeredSelection=useRef(null),activeSelection=useRef(active);
+ activeSelection.current=active;
  const materialSweep=useRef(null),materialFailures=useRef(new Map()),materialQueued=useRef(false),confirmedDrafts=useRef(new Set());
  const pendingNames=useRef(new Map()),attachmentWrites=useRef(0),draftWriteFailed=useRef(false),betaDrawingRef=useRef(null);
  const shared=sharedItems.find(i=>i.id===active);
@@ -81,6 +84,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   const promise=publishSharedWork({id:candidate.id,name,previousName:candidate.sharedName??existing?.name})
    .then(result=>{
     if(!existing||existing.draft)confirmedDrafts.current.add(candidate.id);
+    if(!existing&&activeSelection.current===candidate.id)registeredSelection.current=candidate.id;
     patch('runs',rows=>rows.map(r=>r.id===candidate.id?{...r,sharedName:name}:r));
     setSharedStatus('Work item linked. Ready in Drawing Coverage.');return result;
    }).catch(error=>{setSharedStatus(error.message||'Could not sync the work item. Your Beta draft is retained.');throw error;})
@@ -144,16 +148,50 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   const timer=setTimeout(()=>{materialQueued.current=false;void flushMaterials();},350);
   return()=>{clearTimeout(timer);materialQueued.current=false;};
  },[data.runs,data.quotes,sharedItems,editorReady,publishSharedWork,materialStatus]);
+ function pickBetaItem(itemId,{emit=true}={}){
+  queuedExternal.current=null;registeredSelection.current=null;setSelectionHint(false);
+  setActive(itemId);setDrawing(false);setRecipeIssue('');setSharedStatus('');
+  if(emit&&sharedItems.some(item=>item.id===itemId))onSelectSharedItem?.(itemId);
+ }
+ function followExternalSelection(){
+  const target=queuedExternal.current;
+  if(!target||!editorReady)return;
+  if(target===active){queuedExternal.current=null;setSelectionHint(false);return;}
+  if(!sharedItems.some(item=>item.id===target))return;
+  const focus=window.document.activeElement;
+  const editing=focus?.matches?.('input:not([type="button"]):not([type="checkbox"]), textarea, select')&&focus.closest('[aria-label="Electrical Beta workspace"]');
+  if(drawing||editing||newName.trim()||groupName.trim()||(timerCorrection&&timerNote.trim())){
+   setSelectionHint(true);return;
+  }
+  pickBetaItem(target,{emit:false});
+ }
+ followLatest.current=followExternalSelection;
+ useEffect(()=>{
+  const token=selectedSharedItemToken??selectedSharedItemId;
+  if(token!==lastExternal.current){
+   lastExternal.current=token;queuedExternal.current=selectedSharedItemId||null;
+   if(!selectedSharedItemId)setSelectionHint(false);
+  }
+  followExternalSelection();
+ },[selectedSharedItemId,selectedSharedItemToken,sharedItems,editorReady,drawing,newName,groupName,timerCorrection,timerNote]);
+ useEffect(()=>{
+  const itemId=registeredSelection.current;
+  if(!itemId)return;
+  if(active!==itemId){registeredSelection.current=null;return;}
+  if(sharedItems.some(item=>item.id===itemId)){
+   registeredSelection.current=null;onSelectSharedItem?.(itemId);
+  }
+ },[active,sharedItems,data.runs,onSelectSharedItem]);
  function openSharedItem(item){
   if(!latest.current.runs.some(r=>r.id===item.id)){
    const r={...newRun(item.id,'custom'),name:item.name,sharedName:item.name};
    patch('runs',rows=>[...rows,r]);
   }
-  setActive(item.id);setDrawing(false);setSharedStatus('');
+  pickBetaItem(item.id);
  }
 
  const patchLine=(lineId,f)=>patchRun(r=>({...r,lines:r.lines.map(l=>l.id===lineId?{...l,...f}:l)}));
- const add=(kind,box)=>{const r=newRun(id(),kind);const title=kindOptions.find(x=>x[0]===kind)?.[1]||'Work item';let n=1;while(data.runs.some(x=>x.name===title+' '+n))n++;r.name=title+' '+n;r.startBoxId=box?.id||'';patch('runs',x=>[...x,r]);setActive(r.id);setDrawing(false);setTab('Work Items');};
+ const add=(kind,box)=>{const r=newRun(id(),kind);const title=kindOptions.find(x=>x[0]===kind)?.[1]||'Work item';let n=1;while(data.runs.some(x=>x.name===title+' '+n))n++;r.name=title+' '+n;r.startBoxId=box?.id||'';patch('runs',x=>[...x,r]);pickBetaItem(r.id);setTab('Work Items');};
  const materialLine=(m,f={})=>({id:id(),catalogueId:m.betaLocal?null:m.id,materialCode:m.material_code,name:m.name,notes:'',qty:'1',basis:['FT','LF','LINEAR FOOT'].includes(String(m.unit).toUpperCase())?'LF':'Fixed',unit:m.unit||'EA',price:m.price??'',hours:m.hours??'',source:m.priceSource||'Unverified',scope:'',...f});
  const attachMaterial=m=>patchRun(r=>({...r,lines:[...r.lines,materialLine(m)]}));
  const elapsed=Math.max(0,Math.floor((data.timer.ms+(data.timer.started==null?0:now-data.timer.started))/1000));
@@ -169,7 +207,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  const restore=()=>{setData(d=>({...d,groups:undo.groups,runs:d.runs.map(r=>({...r,groupId:undo.runs.find(x=>x.id===r.id)?.groupId||''}))}));setUndo(null);};
  function workCard(r){
   return <li key={r.id}><label><input type="checkbox" checked={chosen.includes(r.id)} onChange={e=>setChosen(xs=>e.target.checked?[...xs,r.id]:xs.filter(x=>x!==r.id))}/> Select {r.name}</label>
-   <button type="button" aria-pressed={active===r.id} onClick={()=>{setActive(r.id);setDrawing(false);setRecipeIssue('');}}>{r.name||localKey(r)}</button></li>;
+   <button type="button" aria-pressed={active===r.id} onClick={()=>pickBetaItem(r.id)}>{r.name||localKey(r)}</button></li>;
  }
  function tree(parent=''){
   return data.groups.filter(g=>(g.parentId||'')===parent).map(g=><details key={g.id} open={!g.collapsed} className="eb-group" onToggle={e=>{const collapsed=!e.currentTarget.open;if(collapsed!==g.collapsed)patch('groups',gs=>gs.map(x=>x.id===g.id?{...x,collapsed}:x));}}><summary>{g.name}</summary>
@@ -257,7 +295,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  function resetRehearsal(){
   if(!window.confirm('Clear this browser’s beta rehearsal? This does not change any staging estimate or saved draft.'))return;
   for(const q of data.quotes){if(q.fileName)betaFile('delete',storageKey+':quote:'+q.id).catch(()=>{});}
-  setData(newWorkspace());setActive('');setTab('Work Items');setCopy(null);setDrawing(false);setUndo(null);setChosen([]);setLastRemoved(null);
+  setData(newWorkspace());pickBetaItem('');setTab('Work Items');setCopy(null);setDrawing(false);setUndo(null);setChosen([]);setLastRemoved(null);
  }
  useImperativeHandle(workspaceRef,()=>({
   refreshBlocker(){
@@ -290,7 +328,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   <p role="status">{lockError||(!syncLocks&&detached)?'This browser could not open a synchronized editor. Use Electrical Beta in the estimate tab instead.':'Waiting for the other Electrical Beta editor to close. The estimate tab can stay open; close only its Beta panel.'}</p>
   <button type="button" onClick={onClose}>Back to estimate</button></section>;
 
- return <div className="eb-shell" aria-label="Electrical Beta workspace">
+ return <div className="eb-shell" aria-label="Electrical Beta workspace" onBlurCapture={()=>setTimeout(()=>followLatest.current?.(),0)}>
    <header className="eb-header"><div><small>STAGING REHEARSAL</small><h2>{project} · Electrical Beta</h2><p>Blank beta workspace. Work is saved in this browser only. The original estimate, catalog and quotes are not changed.</p></div>
     <div><strong>Estimating time {time}</strong> <button type="button" onClick={()=>{const n=Date.now();setNow(n);patch('timer',t=>stepTimer(t,t.started==null,n));}}>{data.timer.started!=null?'Pause':elapsed?'Resume':'Start'}</button> <button type="button" disabled={data.timer.started!=null} onClick={()=>{setNewMinutes(String(Math.round(elapsed/60)));setTimerNote('');setTimerCorrection(v=>!v);}}>Correct time</button> <button type="button" onClick={onClose}>Back to estimate</button></div></header>
    {workspaceTools}
@@ -303,16 +341,17 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
    {counterStatus&&<p role="status">{counterStatus}</p>}
    {sharedStatus&&<p role="status">{sharedStatus}</p>}
    {materialStatus&&<p role={materialStatus.ok?'status':'alert'}>{materialStatus.text}</p>}
+   {selectionHint&&<p role="status">Another screen selected a work item. Finish the current Beta input or close its drawing to follow it.</p>}
    {tab==='Work Items'&&<div className="eb-grid">
     <aside><h3>Work items</h3><div className="eb-row">{kindOptions.map(([k,label])=><button type="button" key={k} onClick={()=>add(k)}>+ {label}</button>)}</div>
     <button type="button" onClick={()=>{add('conduit');showDrawing(true);}}>Draw a run first</button>
     {tree()}
     {sharedItems.some(i=>!data.runs.some(r=>r.id===i.id))&&<details open><summary>Work items from Estimate &amp; Drawing Coverage</summary>
-     <ul className="eb-items">{sharedItems.filter(i=>!data.runs.some(r=>r.id===i.id)).map(i=><li key={i.id}><button type="button" onClick={()=>openSharedItem(i)}>{i.name}</button><small>{i.draft?' Draft':' Included'}</small></li>)}</ul>
+     <ul className="eb-items">{sharedItems.filter(i=>!data.runs.some(r=>r.id===i.id)).map(i=><li key={i.id}><button type="button" aria-pressed={active===i.id} onClick={()=>openSharedItem(i)}>{i.name}</button><small>{i.draft?' Draft':' Included'}</small></li>)}</ul>
     </details>}
     <ul className="eb-items">{data.runs.filter(r=>!r.groupId||!data.groups.some(g=>g.id===r.groupId)).map(workCard)}</ul>
     {input('New group name',groupName,setGroupName)} <button type="button" disabled={!groupName.trim()} onClick={addGroup}>{chosen.length?'Group selected':'Add group'}</button> <button type="button" disabled={!undo} onClick={restore}>Undo organization change</button>
-    {lastRemoved&&<button type="button" onClick={()=>{patch('runs',rs=>[...rs,lastRemoved]);setActive(lastRemoved.id);setLastRemoved(null);}}>Restore removed work item</button>}
+    {lastRemoved&&<button type="button" onClick={()=>{patch('runs',rs=>[...rs,lastRemoved]);pickBetaItem(lastRemoved.id);setLastRemoved(null);}}>Restore removed work item</button>}
     <h3>Shared junction boxes</h3><button type="button" onClick={()=>patch('boxes',x=>[...x,{id:id(),name:'Junction Box '+(x.length+1),notes:'',slack:true,splices:false}])}>+ Junction box</button>
     {data.boxes.map(b=><div className="eb-box" key={b.id}>
       {input('Box name',b.name,name=>patch('boxes',xs=>xs.map(x=>x.id===b.id?{...x,name}:x)))}
@@ -321,7 +360,12 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
       <label><input type="checkbox" checked={b.splices} onChange={e=>patch('boxes',xs=>xs.map(x=>x.id===b.id?{...x,splices:e.target.checked}:x))}/> Include splices</label>
       <button type="button" onClick={()=>add('conduit',b)}>+ Branch from this box</button>
     </div>)}</aside>
-    <section><h3>{run?localKey(run):'Create a run to start'}</h3>{run&&<>
+    <section><h3>{run?localKey(run):shared?shared.name:'Create a run to start'}</h3>
+    {!run&&shared&&<><p>Selected in Estimate or Drawing Coverage.</p>
+     {estimateMaterials.length>0&&<ul>{estimateMaterials.map(l=><li key={l.id}>{l.name} · {l.qty===''?'Quantity unresolved':l.qty+' '+l.unit}</li>)}</ul>}
+     <button type="button" onClick={()=>openSharedItem(shared)}>Start Beta details</button>
+    </>}
+    {run&&<>
     <div className="eb-row">
      {input('Work-item name',run.name,name=>runFields({name}),{maxLength:160,readOnly:!!shared&&!shared.draft,
       onBlur:()=>commitWorkName(run),onKeyDown:event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur();}}})}
@@ -347,7 +391,7 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
       <button type="button" onClick={suggestEmt}>Add starter materials</button>
     </div><p>Use these suggestions for an EMT run with two connector terminations. Review all fittings, fittings already in other assemblies, and conductor counts.</p>{recipeIssue&&<p role="status">{recipeIssue}</p>}</details>}
     <div className="eb-row">{route&&<button type="button" onClick={showDrawing}>{drawing?'Hide drawing':'Measure on drawing'}</button>}
-     <button type="button" onClick={()=>{setLastRemoved(run);patch('runs',rs=>rs.filter(r=>r.id!==active));setChosen(xs=>xs.filter(x=>x!==active));setActive('');}}>Remove beta work item</button></div>
+     <button type="button" onClick={()=>{setLastRemoved(run);patch('runs',rs=>rs.filter(r=>r.id!==active));setChosen(xs=>xs.filter(x=>x!==active));pickBetaItem('');}}>Remove beta work item</button></div>
     {counting&&<p>{detached?'Uses the existing drawing counter in your estimate tab.':'Uses the existing drawing counter in Estimate Packages.'} Drawing marks and quantities stay in Estimate Packages until you choose how to carry them.</p>}
     {counting&&run.countSheets?.length>0&&<p>Drawing counts: {run.countSheets.map(s=>s.file+' page '+s.page+': '+s.points.length).join(' · ')}</p>}
     {drawing&&<>{drawingNote&&<p role="status">{drawingNote}</p>}<ElectricalBetaDrawing key={run.id} workspaceRef={betaDrawingRef} onCarry={runFields} drawingSources={drawingSources} loadDrawing={loadDrawing}/></>}

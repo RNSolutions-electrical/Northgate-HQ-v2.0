@@ -83,3 +83,23 @@ export function saveSharedWorkMaterials(document,{id,betaRun}){
  if(json(nextLines)===json(current)&&json(snapshots)===json(prior))return document;
  return {...document,blankWorkDrafts:document.blankWorkDrafts.map(d=>d===draft?{...d,item:{...item,lines:nextLines,betaMaterialSync:snapshots}}:d)};
 }
+
+// When an estimate draft is open, incoming material changes can be rebased only
+// if they do not touch any line that the estimate editor has changed locally.
+export function rebaseOpenDraftMaterials(baseline,remote,edit){
+ const id=edit?.item?.id;
+ const before=baseline.blankWorkDrafts?.find(d=>d.item?.id===id),after=remote.blankWorkDrafts?.find(d=>d.item?.id===id);
+ if(!before?.isNew||!after?.isNew||before.entryId!==after.entryId)return null;
+ const {lines:oldLines=[],betaMaterialSync:oldSync,...oldFields}=before.item;
+ const {lines:newLines=[],betaMaterialSync:newSync,...newFields}=after.item;
+ if(json(oldFields)!==json(newFields)||json(oldSync)===json(newSync))return null;
+ const oldMap=new Map(oldLines.map(line=>[line.id,line])),newMap=new Map(newLines.map(line=>[line.id,line]));
+ const local=new Map((edit.item.lines||[]).map(line=>[line.id,line]));
+ for(const lineId of new Set([...oldMap.keys(),...newMap.keys()])){
+  const old=oldMap.get(lineId),next=newMap.get(lineId),ours=local.get(lineId);
+  if(json(old)===json(next))continue;
+  if(json(old)!==json(ours)&&json(ours)!==json(next))return null;
+  if(next)local.set(lineId,next);else local.delete(lineId);
+ }
+ return {...edit,item:{...edit.item,lines:[...local.values()],betaMaterialSync:newSync}};
+}

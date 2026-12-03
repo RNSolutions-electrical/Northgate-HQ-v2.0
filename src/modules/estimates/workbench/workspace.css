@@ -106,3 +106,5 @@ dialog:has(.report-preview){width:calc(100% - 32px);max-width:1100px;max-height:
 .work-display-group{border:1px solid #718096}
 .work-display-subgroup{border-color:#8b99ad;margin:0 0 .25rem .55rem}
 .work-display-bar h4{margin:0 auto 0 0;overflow-wrap:anywhere}
+
+.blank-line-row[data-linked-work='selected']{outline:2px solid #207999;outline-offset:-2px;background:#edf7fb;}
