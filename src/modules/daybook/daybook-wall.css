@@ -1,0 +1,26 @@
+.wall-page{min-height:100dvh;background:#f1f5f9;color:#172a38;font-family:system-ui,sans-serif;padding:clamp(1rem,3vw,2.25rem);font-size:1rem;}
+.wall-page *{box-sizing:border-box;}
+.wall-heading{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;margin:0 0 1.25rem;flex-wrap:wrap;}
+.wall-kicker{margin:0;color:#486073;font-weight:650;}
+.wall-heading h1{font-size:clamp(1.85rem,4vw,3.25rem);margin:.15rem 0 0;line-height:1.15;}
+.wall-controls{display:flex;gap:.8rem;align-items:center;flex-wrap:wrap;color:#3e5567;}
+.wall-controls button{background:white;color:#1f3747;border:1px solid #8198a7;border-radius:.4rem;padding:.5rem .8rem;cursor:pointer;}
+.wall-lanes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(.75rem,2vw,1.5rem);align-items:start;}
+.wall-lane{border:1px solid #b9c9d4;border-top:5px solid #24745c;border-radius:.65rem;background:white;padding:clamp(.75rem,2vw,1.4rem);}
+.wall-request{border-top-color:#9b551b;}
+.wall-lane h2{font-size:clamp(1.3rem,2.6vw,2rem);margin:0 0 .9rem;display:flex;justify-content:space-between;}
+.wall-lane h2 span{color:#425c6e;}
+.wall-lane ul{list-style:none;padding:0;margin:0;display:grid;gap:.65rem;}
+.wall-lane li{border:1px solid #d3dde4;background:#f8fafc;border-radius:.45rem;padding:.7rem .9rem;overflow-wrap:anywhere;}
+.wall-lane h3{font-size:clamp(1rem,2vw,1.5rem);margin:0;}
+.wall-lane p{margin:.25rem 0 0;color:#415968;}
+@media(max-width:570px){.wall-lanes{grid-template-columns:1fr;}}
+.door-code{display:grid;grid-template-columns:auto;justify-items:center;text-align:center;background:white;border:1px solid #b9c9d4;border-radius:.5rem;padding:.3rem .65rem;color:#172a38;}
+.door-code img{width:clamp(105px,14vw,168px);height:auto;}
+.door-request-form{max-width:34rem;margin:1rem auto;padding:clamp(1rem,4vw,2rem);background:white;border:1px solid #b9c9d4;border-radius:.75rem;}
+.door-request-form h1{margin:.4rem 0;}
+.door-request-form form{display:grid;gap:.8rem;}
+.door-request-form label{display:grid;gap:.25rem;font-weight:650;}
+.door-request-form input,.door-request-form textarea{padding:.65rem;border:1px solid #8198a7;border-radius:.35rem;min-width:0;font:inherit;}
+.door-request-form button{padding:.6rem .85rem;border:1px solid #8198a7;border-radius:.35rem;background:#1f574b;color:white;cursor:pointer;}
+.door-request-form li{margin-bottom:.6rem;overflow-wrap:anywhere;}

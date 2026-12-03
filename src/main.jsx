@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import { ClerkProvider } from '@clerk/clerk-react';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
@@ -29,12 +29,24 @@ const basename =
     ? normalizedBasePath
     : undefined;
 
-const router = createBrowserRouter([{ path: '*', element: <App /> }], { basename });
+const DoorForm = lazy(() => import('./modules/daybook/DaybookDoorForm.jsx'));
+const Wall = lazy(() => import('./modules/daybook/DaybookWall.jsx'));
+const routes = [{ path: '*', element: <App /> }];
+const daybookWallAvailable = ['production', 'staging'].includes(appEnvironment);
+if (daybookWallAvailable) routes.unshift({
+  path: '/daybook/wall',
+  element: <Suspense fallback={<p>Opening Daybook Wall View…</p>}><Wall /></Suspense>,
+});
+if (daybookWallAvailable) routes.unshift({
+  path: '/daybook/request',
+  element: <Suspense fallback={<p>Opening request form…</p>}><DoorForm /></Suspense>,
+});
+const router = createBrowserRouter(routes, { basename });
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <ClerkProvider publishableKey={clerkPublishableKey}>
-      <RouterProvider router={router} />
-    </ClerkProvider>
+    {daybookWallAvailable && (currentPath.replace(/\/$/,'') === (basename || '')+'/daybook/request')
+      ? <RouterProvider router={router} />
+      : <ClerkProvider publishableKey={clerkPublishableKey}><RouterProvider router={router} /></ClerkProvider>}
   </React.StrictMode>,
 );

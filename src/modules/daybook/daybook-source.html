@@ -103,7 +103,8 @@ function agendaHTML(week=false,blank=false,printing=false){
 function yearHTML(blank=false){let y=parse(selected).getFullYear(),hol=holidays(y);return `<div class="year">${Array.from({length:12},(_,m)=>{let f=new Date(y,m,1,12),n=new Date(y,m+1,0).getDate();return `<section class="mini"><h3 onclick="selected='${dk(f)}';view='month';render()" style="cursor:pointer">${fmt(f,{month:'long'})}</h3><div class="mini-grid">${DAYS.map(t=>`<small>${t[0]}</small>`).join('')}${'<span></span>'.repeat(f.getDay())}${Array.from({length:n},(_,i)=>{let k=dk(new Date(y,m,i+1,12));return `<button class="${!blank&&displayEntries().some(e=>ptoOn(e,k))?'has':''} ${hol[k]?'hol':''}" onclick="go('${k}')" title="${esc((hol[k]||[]).join(', '))}">${i+1}</button>`}).join('')}</div></section>`}).join('')}</div>`}
 function render(){
  const pages=[['calendar','▦','Calendar'],['tasks','☑','To-do list'],['tools','⌘','Calendar tools'],['pto','◌','PTO & days off'],['notes','▤','Notes'],['contacts','♙','Contacts']];
- $('nav').innerHTML=pages.map(([p,i,t])=>`<button class="nav ${page===p?'active':''}" onclick="page='${p}';render()">${i} &nbsp; ${t}</button>`).join('');
+ if(typeof hqWallEnabled!=='undefined'&&hqWallEnabled)pages.splice(2,0,['wall','▤','Wall View']);
+ $('nav').innerHTML=pages.map(([p,i,t])=>`<button class="nav ${page===p?'active':''}" onclick="${p==='wall'?'openDaybookWall()':"page='"+p+"';render()"}">${i} &nbsp; ${t}</button>`).join('');
  $('calendars').innerHTML=db.calendars.map(c=>`<div class="calrow"><label><input type="checkbox" ${hidden.has(c.id)?'':'checked'} onchange="this.checked?hidden.delete('${c.id}'):hidden.add('${c.id}');render()"><span><i class="dot" style="background:${c.color}"></i>${esc(c.name)}</span></label><button class="small" onclick="calendarEditor('${c.id}')">⋯</button></div>`).join('');
  let h=`<div class="toolbar"><div><small style="letter-spacing:2px">RYAN’S PLANNER</small><h2>${esc(heading())}</h2></div><div class="row">`;
  if(page==='calendar')h+=`<button onclick="nav(-1)" aria-label="Previous">‹</button><button onclick="selected=today();render()">Today</button><button onclick="nav(1)" aria-label="Next">›</button><input type="date" aria-label="Selected date" value="${selected}" onchange="selected=this.value||today();render()"><div class="tabs">${['day','week','month','year'].map(v=>`<button class="${view===v?'active':''}" onclick="view='${v}';render()">${v[0].toUpperCase()+v.slice(1)}</button>`).join('')}</div>`;
@@ -131,7 +132,21 @@ function toTime(n){return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%
 function quickAdd(ev){ev.preventDefault();let time=$('qtime').value;if(time&&toMinutes(time)%15)return toast('Use 15-minute increments.');let title=$('qt').value.trim();if(!title)return;db.events.push({id:uid(),title,start:$('qd').value,end:$('qd').value,time,endTime:time?(time==='23:45'?'23:59':toTime(Math.min(1425,toMinutes(time)+30))):'',calendar:$('qc').value,kind:$('qk').value,done:false,location:'',description:''});save()}
 function eventEditor(id=null,date=selected,time='',kind='event'){
  let e=db.events.find(x=>x.id===id)||{title:'',start:date,end:date,time,endTime:time?(time==='23:45'?'23:59':toTime(Math.min(1425,toMinutes(time)+30))):'',calendar:db.calendars[0].id,kind,location:'',description:''};
- openModal(`<form onsubmit="commitEvent(event,'${id||''}')">${modalHeader(id?'Edit entry':'Plan something')}<div class="fields"><label class="full">Title<input name="title" value="${esc(e.title)}" required autofocus></label><label>Calendar<select name="calendar">${options(e.calendar)}</select></label><label>Type<select name="kind"><option value="event">Event</option><option value="task" ${e.kind==='task'?'selected':''}>To-do</option></select></label>${field('start','Start date',e.start,'date',true)}${field('end','End date · inclusive',e.end,'date',true)}${field('time','Start time · blank for all day',e.time,'time')}${field('endTime','End time',e.endTime,'time')}${field('location','Location',e.location)}<label class="check"><input type="checkbox" name="done" ${e.done?'checked':''}>Completed</label><label class="full">Details<textarea name="description">${esc(e.description)}</textarea></label></div><p class="hint">Multi-day entries have connected bars. Timed entries display local wall-clock times. For a full-day absence, use the PTO log.</p><div class="actions">${id?`<button type="button" class="danger" onclick="removeItem('events','${id}')">Delete</button>`:''}<button type="button" onclick="closeModal()">Cancel</button><button class="primary">Save entry</button></div></form>`);
+ openModal(`<form onsubmit="commitEvent(event,'${id||''}')">${modalHeader(id?'Edit entry':'Plan something')}<div class="fields"><label class="full">Title<input name="title" value="${esc(e.title)}" required autofocus></label><label>Calendar<select name="calendar">${options(e.calendar)}</select></label><label>Type<select name="kind"><option value="event">Event</option><option value="task" ${e.kind==='task'?'selected':''}>To-do</option></select></label>${field('start','Start date',e.start,'date',true)}${field('end','End date · inclusive',e.end,'date',true)}${field('time','Start time · blank for all day',e.time,'time')}${field('endTime','End time',e.endTime,'time')}${field('location','Location',e.location)}<label class="check"><input type="checkbox" name="done" ${e.done?'checked':''}>Completed</label><label class="full">Details<textarea name="description">${esc(e.description)}</textarea></label>${wallTaskFields(e)}</div><p class="hint">Multi-day entries have connected bars. Timed entries display local wall-clock times. For a full-day absence, use the PTO log.</p><div class="actions">${id?`<button type="button" class="danger" onclick="removeItem('events','${id}')">Delete</button>`:''}<button type="button" onclick="closeModal()">Cancel</button><button class="primary">Save entry</button></div></form>`);
+}
+function openDaybookWall(){if(typeof hqWallEnabled!=='undefined'&&hqWallEnabled)parent.postMessage({channel:'hq-daybook',type:'open-wall'},'*')}
+function wallTaskFields(e){
+ if(typeof hqWallEnabled==='undefined'||!hqWallEnabled)return '';
+ const w=e.wall||{};
+ return `<fieldset class="full"><legend>Wall View · work items only</legend>
+ <label class="check"><input type="checkbox" name="wallShow" ${w.show===true?'checked':''}> Show on wall</label>
+ <p class="hint">For tasks on your own calendars only. Only the fields below appear on the wall. Save to HQ to publish.</p>
+ <div class="fields">${field('wallTitle','Wall title (safe for anyone in the room)',w.title||'','text',false,'maxlength="120"')}
+ <label>Column<select name="wallLane"><option value="request">New Requests</option><option value="committed" ${w.lane==='committed'?'selected':''}>Committed</option></select></label>
+ <label>Priority<select name="wallPriority"><option value="">Not set</option>${[1,2,3].map(n=>`<option value="${n}" ${w.priority===n?'selected':''}>P${n}</option>`).join('')}</select></label>
+ ${field('wallOwner','Owner to display',w.owner||'','text',false,'maxlength="60"')}
+ ${field('wallBeneficiary','Who it’s for (optional)',w.beneficiary||'','text',false,'maxlength="60"')}
+ ${field('wallDue','Due date to display',w.due||'','date')}</div></fieldset>`;
 }
 function commitEvent(ev,id){
  ev.preventDefault();let f=new FormData(ev.target),e=Object.fromEntries(f);e.title=e.title.trim();e.done=f.has('done');
@@ -139,6 +154,16 @@ function commitEvent(ev,id){
  if(Boolean(e.time)!==Boolean(e.endTime))return toast('Enter both times or leave both blank.');
  if(e.time&&(toMinutes(e.time)%15||(toMinutes(e.endTime)%15&&e.endTime!=='23:59')))return toast('Use 15-minute increments. An end time of 23:59 is also allowed.');
  if(e.time&&e.start===e.end&&e.endTime<=e.time)return toast('End time must be later. Use the next end date for overnight events.');
+ if(typeof hqWallEnabled!=='undefined'&&hqWallEnabled){
+  const show=f.has('wallShow'),title=String(f.get('wallTitle')||'').trim();
+  for(const key of ['wallShow','wallTitle','wallLane','wallPriority','wallOwner','wallBeneficiary','wallDue'])delete e[key];
+  if(show){
+   if(e.kind!=='task'||e.calendar==='northgate')return toast('Choose a to-do on one of your own calendars for Wall View.');
+   if(!title)return toast('Enter the title you want displayed on the wall.');
+   const pri=Number(f.get('wallPriority')),lane=f.get('wallLane')==='committed'?'committed':'request';
+   e.wall={show:true,title:title.slice(0,120),lane,priority:[1,2,3].includes(pri)?pri:null,owner:String(f.get('wallOwner')||'').trim().slice(0,60),beneficiary:String(f.get('wallBeneficiary')||'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,60),due:String(f.get('wallDue')||'')};
+  }
+ }else if(id){const prior=db.events.find(x=>x.id===id);if(prior?.wall)e.wall=prior.wall;}
  e.id=id||uid();upsert('events',e);closeModal();save();
 }
 function upsert(key,v){let i=db[key].findIndex(x=>x.id===v.id);if(i>=0)db[key][i]=v;else db[key].push(v)}
