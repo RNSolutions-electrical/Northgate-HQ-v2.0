@@ -5,6 +5,7 @@ import {applyTakeoffQuantities} from './takeoffPanel.mjs';
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {linearQuantityByWorkItem,runChoices} from './linearTakeoff.mjs';
 import {createDrawingWorkDraft,originalFromArchive} from './drawingCoverage.mjs';
+import {saveSharedWorkName,sharedWorkChannel,sharedWorkList} from './sharedWorkItems.mjs';
 import EstimatePackageDialog from './EstimatePackageDialog.jsx';
 import {isBetaEnabled} from './electricalBeta.mjs';
 import {betaRoute,betaStorageKey,claimBetaWriter} from './electricalBetaSync.mjs';
@@ -121,6 +122,8 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const counterRouteKey=allowBeta?betaStorageKey(recipeActorId,selected.estimate_id):null;
  const [counterRequest,setCounterRequest]=useState(null);
  const [activeDeskKey,setActiveDeskKey]=useState(null);
+ const syncSharedWork=allowBeta&&selected.document?.blankSlateVersion===1;
+ const sharedBus=useRef(null);
  const deskReady=counterDesk&&!!counterRouteKey&&activeDeskKey===counterRouteKey;
  useEffect(()=>{
   if(!counterDesk||!counterRouteKey||!navigator.locks)return;
@@ -147,6 +150,40 @@ export default function WorkbenchRoute({libraryOnly=false}){
  const [checklistConfig,setChecklistConfig]=useState(null);
  const markDirty=useCallback(value=>{dirty.current=value;setEstimateDirty(value);},[]);
  const client=useCallback(async()=>createSupabaseClient(await getSupabaseAccessToken(getToken)),[getToken]);
+ const sharedClient=useCallback(async()=>{
+  const valid=()=>recipeMounted.current&&recipeActor.current===recipeActorId;
+  return createSupabaseClient(await getSupabaseAccessToken(bindTokenToActor(getToken,recipeActorId,valid)));
+ },[getToken,recipeActorId]);
+ const readSharedEstimate=useCallback(async(db,id)=>{
+  const {data,error}=await db.from('estimate_workbenches').select('estimate_id,revision,document,updated_at,estimates!estimate_workbenches_estimate_id_fkey!inner(updated_at,division,status,submitted_at,version_number,revision_of,revision_root_id,source_snapshot_id)').eq('estimate_id',id).eq('estimates.division','Electrical').single();
+  if(error)throw error;
+  return data;
+ },[]);
+ const acceptSharedEstimate=useCallback(row=>{
+  setRows(rows=>rows.map(current=>current.estimate_id===row.estimate_id&&current.revision<row.revision?{...current,...row}:current));
+ },[]);
+ useEffect(()=>{
+  if(!syncSharedWork||!counterRouteKey)return;
+  const id=selected.estimate_id;
+  let alive=true,busy=false,queued=false;
+  const refresh=async()=>{
+   if(!alive)return;
+   if(busy){queued=true;return;}
+   busy=true;
+   try{
+    const db=await sharedClient(),row=await readSharedEstimate(db,id);
+    if(alive&&recipeActor.current===recipeActorId)acceptSharedEstimate(row);
+   }catch{/* Keep the last verified data; the next focus or message retries. */}
+   finally{busy=false;if(queued){queued=false;refresh();}}
+  };
+  const ch=globalThis.BroadcastChannel?new BroadcastChannel(sharedWorkChannel(counterRouteKey)):null;
+  sharedBus.current=ch;
+  if(ch)ch.onmessage=event=>{if(event.data==='saved')refresh();if(event.data==='coverage saved')setCoverageRefresh(n=>n+1);};
+  window.addEventListener('focus',refresh);
+  // Close the subscription gap between the directory query and mounting this view.
+  refresh();
+  return()=>{alive=false;if(sharedBus.current===ch)sharedBus.current=null;ch?.close();window.removeEventListener('focus',refresh);};
+ },[syncSharedWork,counterRouteKey,selected?.estimate_id,sharedClient,readSharedEstimate,acceptSharedEstimate,recipeActorId]);
  useEffect(()=>{
   const id=selected?.estimate_id;if(!id||personalMode)return;
   let alive=true;
@@ -259,7 +296,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  useEffect(()=>{if(reviewMode&&location.state?.reviewDestinationId&&reviewRows.length){const row=reviewRows.find(item=>item.destination_id===location.state.reviewDestinationId);if(row)setSelectedReview(row);}},[reviewMode,reviewRows,location.state?.reviewDestinationId]);
  useEffect(()=>{if(!permissions.isLoading&&(permissions.canEstimate||permissions.canApproveEstimates||permissions.canSavePersonalWork))reload();else if(!permissions.isLoading)setLoading(false);return()=>{reloadGeneration.current++;};},[permissions.isLoading,permissions.canEstimate,permissions.canApproveEstimates,permissions.canSavePersonalWork,reload]);
  useEffect(()=>{const warn=e=>{if(dirty.current){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
- async function save(document,updates=[],assembly=null){
+ async function save(document,updates=[],assembly=null,expectedRevision){
   document=withDraftIdentity(document);
   if(hasResourceAdjustments(document))await requireBlankAccounting(document,client);
   if(saving.current)throw new Error('A save is already in progress.');
@@ -283,15 +320,17 @@ export default function WorkbenchRoute({libraryOnly=false}){
     setRows(current=>[row,...current.filter(item=>item.personal_id!==row.personal_id)]);
     return {...row,document:savedDocument};
    }
+   if(expectedRevision!=null&&active.current?.revision!==expectedRevision)throw Error('Another window changed this estimate. Your open edits have not been saved.');
    const {data,error}=await db.rpc(assembly?'save_workbench_assembly':'save_estimate_workbench',{
     p_estimate_id:active.current?.estimate_id||null,p_division:division,
-    p_document:document,p_expected_revision:active.current?.revision||null,p_catalogue_updates:updates,
+    p_document:document,p_expected_revision:expectedRevision??active.current?.revision??null,p_catalogue_updates:updates,
     ...(assembly?{p_assembly:assembly}:{})
    });
    if(error)throw error;
    data.estimates=active.current?.estimates||{division,status:'draft',version_number:1};
    active.current=data;dirty.current=false;
-   setRows(current=>[data,...current.filter(r=>r.estimate_id!==data.estimate_id)]);
+   setRows(current=>current.some(r=>r.estimate_id===data.estimate_id&&r.revision>data.revision)?current:[data,...current.filter(r=>r.estimate_id!==data.estimate_id)]);
+   if(syncSharedWork)sharedBus.current?.postMessage('saved');
    // A refresh failure must not turn a committed transaction into a reported failed save.
    if(updates.length){try{setCatalogue(await loadCatalogue(db));}catch{setError('Saved successfully. Catalogue refresh failed; reopen before another shared update.');}}
    if(assembly){try{library.current=await loadAssemblyLibrary(db,division);data.document={...data.document,library:structuredClone(library.current)};}catch{setError('Saved successfully. Library refresh failed; refresh the catalogue before editing shared assemblies again.');}}
@@ -592,7 +631,29 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const assertPackageCurrent=()=>{
    if(dirty.current||saving.current||active.current?.estimate_id!==selected.estimate_id||active.current?.revision!==selected.revision)throw Error('Save or reopen the estimate before using the saved drawing basis. Unsaved changes are not included.');
   };
-  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):()=>{openCounter({...makeCounterRequest(),reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(inApp?estimatorWindowPath(location,'estimate'):betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
+  const canSyncShared=syncSharedWork&&!approvedSnapshot&&selected.estimates?.status==='draft';
+  const sharedItems=syncSharedWork?sharedWorkList(document):[];
+  const publishSharedWork=async(change)=>{
+   requireBeta();
+   if(!canSyncShared||saving.current||submitting.current)throw Error('Wait for the active estimate save, or open an editable Electrical draft.');
+   const target=selected.estimate_id,channel=sharedBus.current,db=await sharedClient();
+   for(let attempt=0;attempt<3;attempt++){
+    requireBeta();
+    const latest=await readSharedEstimate(db,target);requireBeta();
+    if(latest.estimates?.status!=='draft'||latest.document?.blankSlateVersion!==1)throw Error('This estimate is no longer editable.');
+    const next=saveSharedWorkName(latest.document,change);
+    if(next===latest.document){acceptSharedEstimate(latest);return change.id;}
+    const {data,error}=await db.rpc('save_estimate_workbench',{p_estimate_id:target,p_division:'Electrical',p_document:next,p_expected_revision:latest.revision,p_catalogue_updates:[]});
+    if(error?.code==='40001')continue;
+    if(error)throw error;
+    requireBeta();
+    acceptSharedEstimate({...latest,...data});
+    channel?.postMessage('saved');
+    return change.id;
+   }
+   throw Error('The estimate is changing in another window. Try again in a moment.');
+  };
+  const editor=betaAvailable&&<Suspense fallback={<p>Loading Electrical Beta…</p>}><ElectricalBeta key={selectedBetaKey} storageKey={selectedBetaKey} project={document.name||'Untitled estimate'} catalogue={catalogue} sharedItems={sharedItems} publishSharedWork={canSyncShared?publishSharedWork:undefined} listDrawings={betaDrawingList} loadDrawing={loadBetaDrawing} createDraft={createBetaDraft} detached={detachedBeta} onCountDrawing={detachedBeta?(options)=>requestCounter(counterBusKey,options):(options)=>{openCounter({...makeCounterRequest(),workItemId:options?.workItemId,reply:()=>{}});return Promise.resolve({level:'opening',message:'Opening Estimate Packages…'});}} onClose={()=>detachedBeta?navigate(inApp?estimatorWindowPath(location,'estimate'):betaRoute(location,false),{replace:true}):setBetaKey(null)}/></Suspense>;
   const counterPreview=inApp&&betaAvailable&&selectedBetaKey&&<CounterPreview key={'counter-preview:'+selectedBetaKey} storageKey={selectedBetaKey}/>;
   if(detachedBeta&&isBetaEnabled(import.meta.env.VITE_APP_ENV,import.meta.env.VITE_ELECTRICAL_BETA))return <section className="workspace-stack" aria-label="Electrical Beta separate tab">
    {error&&<p role="alert">{error}</p>}
@@ -604,7 +665,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    {!betaAvailable?<p>Counter workspace access is unavailable.</p>:!deskReady?<p>{navigator.locks?'Waiting for the existing Counter window to close.':'This browser cannot coordinate a dedicated Counter window. Try Edge or Chrome.'}</p>:<>
     <p>Use a saved drawing package and choose the work item you’re counting. Counts in the other windows are a preview, not changes to pricing.</p>
     <button className="secondary-button" type="button" onClick={()=>openCounter({...makeCounterRequest(),reply:()=>{}})}>Open drawing counter</button>
-    {packageKey===selected.estimate_id&&<EstimatePackageDialog desk client={client} estimate={selected} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&!officialApproved} onClose={()=>{setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCountPreview={sendDrawingPreview}/>}
+    {packageKey===selected.estimate_id&&<EstimatePackageDialog desk client={client} estimate={selected} approved={approvedSnapshot} canCreate={permissions.canEstimate&&!officialPending&&!officialApproved} onClose={()=>{setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest} assertCurrent={assertPackageCurrent} estimateDirty={false} onCreateWorkItem={canSyncShared?(name)=>publishSharedWork({name,id:crypto.randomUUID()}):undefined} onCoverageSaved={()=>{setCoverageRefresh(n=>n+1);sharedBus.current?.postMessage('coverage saved');}} onCountPreview={sendDrawingPreview}/>}
    </>}
   </section>;
   return <section className="workspace-stack">
@@ -626,13 +687,14 @@ export default function WorkbenchRoute({libraryOnly=false}){
    {!personalMode&&document.blankSlateVersion!==1&&<div><button type="button" aria-haspopup="dialog" className="secondary-button" onClick={()=>setPackageKey(selected.estimate_id)}>Estimate Packages</button></div>}
    {!personalMode&&packageKey===selected.estimate_id&&<EstimatePackageDialog key={scope+':'+selected.estimate_id} client={client} estimate={selected} approved={approvedSnapshot} defaultJob={associatedJob?.id} canCreate={permissions.canEstimate&&!officialPending&&(!officialApproved||!!approvedSnapshot)} onClose={()=>{setPackageKey(null);setCounterRequest(null);}} counterRequest={counterRequest?.storageKey===selectedBetaKey?counterRequest:null} assertCurrent={assertPackageCurrent} estimateDirty={estimateDirty} onCoverageSaved={()=>setCoverageRefresh(n=>n+1)} onCreateWorkItem={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(name,allowDirtySave)=>{
     const id=crypto.randomUUID();
+    if(canSyncShared&&!allowDirtySave)return publishSharedWork({name,id});
     await saveDrawingEstimateChange(document=>createDrawingWorkDraft(document,name,id),allowDirtySave);
     return id;
    }:undefined} onApplyQuantities={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(changes,allowDirtySave)=>{
     await saveDrawingEstimateChange(document=>applyTakeoffQuantities(document,changes),allowDirtySave);
    }:undefined}/>}
    {officialPending&&permissions.canApproveEstimates&&<button type="button" className="secondary-button" onClick={()=>switchView('review')}>Review submission</button>}
-   <EditorFrame fitViewport onOpenPackages={!personalMode&&document.blankSlateVersion===1?()=>setPackageKey(selected.estimate_id):undefined} drawingCounts={coverageSummary?.id===selected.estimate_id?coverageSummary:undefined} key={selected.estimate_id||selected.personal_id} drawingEditorRef={drawingEditorRef} estimateRevision={selected.revision} recipeClient={!personalMode&&permissions.canEstimate&&!officialPending&&!officialApproved?recipeSessionClient:undefined} recipeDivision={division} onLoadPricingMaterials={!personalLocked&&!officialPending&&!officialApproved?loadPricingMaterials:undefined} document={document} onLoadLibraryRates={loadLibraryRates} onSave={save} onApprove={personalMode?undefined:approve} approvedSnapshot={approvedSnapshot} onCatalogueMaterial={!personalMode&&permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={personalMode?undefined:archiveAssembly} onArchiveEstimate={!personalMode&&!officialPending&&permissions.canArchiveRecords?archiveEstimate:undefined} onCreateRevision={personalMode?undefined:createRevision} version={selected.estimates?.version_number||1} onOpenOriginal={!personalMode&&selected.estimates?.revision_of?()=>{const original=rows.find(r=>r.estimate_id===selected.estimates.revision_of);if(!original){setError('The previous version is unavailable. Return to All estimates and refresh.');return;}openRecord(original);}:undefined} permissions={{...permissions,personalOnly:personalMode,personalLocked:personalLocked||officialPending,canApproveEstimates:permissions.canApproveEstimates&&!officialPending}} onDirty={markDirty} onExit={exit} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} accountingClient={client} handoffClient={personalMode?undefined:client} onHandoff={personalMode?undefined:submitHandoff} onOpenHandoff={personalMode?undefined:openHandoff} existingHandoff={personalMode?null:handoffs[selected.estimate_id]} checklistConfig={checklistConfig} onReloadChecklist={reloadChecklist} canManageChecklist={!personalMode&&permissions.canEditCatalog} isDeveloper={permissions.canAccessDeveloper} onChecklistDefinition={personalMode?undefined:saveChecklistDefinition} associatedJob={personalMode?null:associatedJob} onOpenJob={personalMode?undefined:()=>openHandoff(handoffs[selected.estimate_id])}/>
+   <EditorFrame fitViewport onOpenPackages={!personalMode&&document.blankSlateVersion===1?()=>setPackageKey(selected.estimate_id):undefined} drawingCounts={coverageSummary?.id===selected.estimate_id?coverageSummary:undefined} key={selected.estimate_id||selected.personal_id} drawingEditorRef={drawingEditorRef} syncSharedWork={syncSharedWork} estimateRevision={selected.revision} recipeClient={!personalMode&&permissions.canEstimate&&!officialPending&&!officialApproved?recipeSessionClient:undefined} recipeDivision={division} onLoadPricingMaterials={!personalLocked&&!officialPending&&!officialApproved?loadPricingMaterials:undefined} document={document} onLoadLibraryRates={loadLibraryRates} onSave={save} onApprove={personalMode?undefined:approve} approvedSnapshot={approvedSnapshot} onCatalogueMaterial={!personalMode&&permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={personalMode?undefined:archiveAssembly} onArchiveEstimate={!personalMode&&!officialPending&&permissions.canArchiveRecords?archiveEstimate:undefined} onCreateRevision={personalMode?undefined:createRevision} version={selected.estimates?.version_number||1} onOpenOriginal={!personalMode&&selected.estimates?.revision_of?()=>{const original=rows.find(r=>r.estimate_id===selected.estimates.revision_of);if(!original){setError('The previous version is unavailable. Return to All estimates and refresh.');return;}openRecord(original);}:undefined} permissions={{...permissions,personalOnly:personalMode,personalLocked:personalLocked||officialPending,canApproveEstimates:permissions.canApproveEstimates&&!officialPending}} onDirty={markDirty} onExit={exit} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} accountingClient={client} handoffClient={personalMode?undefined:client} onHandoff={personalMode?undefined:submitHandoff} onOpenHandoff={personalMode?undefined:openHandoff} existingHandoff={personalMode?null:handoffs[selected.estimate_id]} checklistConfig={checklistConfig} onReloadChecklist={reloadChecklist} canManageChecklist={!personalMode&&permissions.canEditCatalog} isDeveloper={permissions.canAccessDeveloper} onChecklistDefinition={personalMode?undefined:saveChecklistDefinition} associatedJob={personalMode?null:associatedJob} onOpenJob={personalMode?undefined:()=>openHandoff(handoffs[selected.estimate_id])}/>
 
   </section>;
  }

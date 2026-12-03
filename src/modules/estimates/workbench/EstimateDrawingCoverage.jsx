@@ -49,7 +49,7 @@ function overlay(mark,dims,number,selected,screenScale=1){
 
 export default function EstimateDrawingCoverage({client,entry,estimate,getGeneratedBy,readOnly,onBack,onClose,onApplyQuantities,onCreateWorkItem,estimateDirty,onDirty,onSaved,preferCount=false,counterRequest,onCountPreview}){
  const work=useMemo(()=>workItemsForDrawing(estimate.document),[estimate.document]);
- const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.length===1?eligible[0].id:'';};
+ const initialCountItem=()=>{const eligible=work.filter(w=>!isLinearWorkItem(w));return eligible.find(w=>w.id===counterRequest?.workItemId)?.id||(eligible.length===1?eligible[0].id:'');};
  const [item,setItem]=useState(()=>preferCount?initialCountItem():work[0]?.id||''),[file,setFile]=useState(0),[page,setPage]=useState(1),[mode,setMode]=useState(preferCount&&!readOnly?'count':'pan'),[color,setColor]=useState(COVERAGE_COLORS[0]),[filter,setFilter]=useState(false);
  const [selectedIds,setSelectedIds]=useState([]),[multi,setMulti]=useState(false),[batch,setBatch]=useState(unchanged),[newOpen,setNewOpen]=useState(false),[newName,setNewName]=useState('');
  const [style,setStyle]=useState(()=>counterStyle());
@@ -116,7 +116,17 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    reply('fallback','Finish your active drawing action in the estimate tab, then try Count again. Your sheet and marks were left alone.');return;
   }
   if(!dims||revision===null)return;
-  // Do not select another work item or change the active drawing/sheet.
+  // An explicit handoff can select the named item; never change the PDF/sheet.
+  if(counterRequest.workItemId){
+   const target=work.find(w=>w.id===counterRequest.workItemId);
+   if(!target)return; // The saved item may arrive just after the Count request.
+   if(isLinearWorkItem(target)){reply('selection','This work item is measured in linear feet. Use the drawing’s measurement tool.');return;}
+   setItem(target.id);setMode('count');
+   setStatus('Counting '+target.name+'. Drawing marks aren’t saved or applied automatically.');
+   reply('ready','Count devices is ready for '+target.name+'. Switch to Drawing Coverage to place counters.');
+   return;
+  }
+  // With no specified item, keep the existing active work item.
   // A new viewer selects an item only if exactly one countable item exists.
   if(active&&isLinearWorkItem(active)){
    setStatus('Choose a device or fixture work item, then click Count devices.');
@@ -133,7 +143,7 @@ export default function EstimateDrawingCoverage({client,entry,estimate,getGenera
    setStatus('Choose a work item to count'+(onCreateWorkItem?', or explicitly create a draft work item.':'.'));
    reply('selection','Drawing coverage is open on the estimate tab. Select a countable work item before placing counters.');
   }
- },[counterRequest,readOnly,error,dims,revision,busy,path,calibrating,working,newOpen,movingRun,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem]);
+ },[counterRequest,readOnly,error,dims,revision,busy,path,calibrating,working,newOpen,movingRun,runEdit,selectedIds,groupEdit,active,item,onCreateWorkItem,work]);
 
  const counts=countsFor(marks,item,file,page);
  const visible=filterSheetMarks(marks,file,page,filter?item:undefined);

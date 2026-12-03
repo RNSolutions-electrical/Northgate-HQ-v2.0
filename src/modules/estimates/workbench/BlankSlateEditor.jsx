@@ -1,3 +1,4 @@
+import {mergeSharedDrafts} from './sharedWorkItems.mjs';
 import WorkItemDisplay from './WorkItemDisplay.jsx';
 import {editWorkItemDisplay} from './workItemDisplay.mjs';
 import ResourceRunPicker from './ResourceRunPicker.jsx';
@@ -64,9 +65,9 @@ function LinearQuantityPicker({drawingCounts,item,items,locked,onApply}){
  </div>;
 }
 
-export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},onExit,accountingClient,handoffClient,onHandoff,onOpenHandoff,existingHandoff,approvedSnapshot,checklistConfig,onReloadChecklist,readOnly=false,canEditCatalog=false,onCatalogueMaterial,recipeClient,recipeDivision,onLoadPricingMaterials,drawingCounts,drawingEditorRef,estimateRevision,onOpenPackages}){
+export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},onExit,accountingClient,handoffClient,onHandoff,onOpenHandoff,existingHandoff,approvedSnapshot,checklistConfig,onReloadChecklist,readOnly=false,canEditCatalog=false,onCatalogueMaterial,recipeClient,recipeDivision,onLoadPricingMaterials,drawingCounts,drawingEditorRef,estimateRevision,onOpenPackages,syncSharedWork=false}){
  const [data,setData]=useState(()=>structuredClone(initialDocument)),[tab,setTab]=useState('Estimate'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[preview,setPreview]=useState(null),[stock,setStock]=useState(null),[stockError,setStockError]=useState(''),[accounting,setAccounting]=useState(false),[handoff,setHandoff]=useState(false),[editing,setEditingState]=useState(null),[workTab,setWorkTab]=useState('Materials');
- const [reviewOnly,setReviewOnly]=useState(false),[workSaved,setWorkSaved]=useState('');
+ const [reviewOnly,setReviewOnly]=useState(false),[workSaved,setWorkSaved]=useState(''),[sharedConflict,setSharedConflict]=useState(false);
  const [pricingReview,setPricingReview]=useState(false),[pricingMaterials,setPricingMaterials]=useState([]);
  useEffect(()=>{let alive=true;const ids=linkedPricingIds(initialDocument);if(ids.length&&onLoadPricingMaterials)onLoadPricingMaterials(ids).then(rows=>{if(alive)setPricingMaterials(rows);}).catch(()=>{});return()=>{alive=false;};},[]);
  const [recipeDialog,setRecipeDialog]=useState(null),[replaceSource,setReplaceSource]=useState(''),[recipeDraft,setRecipeDraft]=useState(null),[replacedDraft,setReplacedDraft]=useState(''),[exportDialog,setExportDialog]=useState(false);
@@ -90,6 +91,16 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
  const priceUpdates=useMemo(()=>cataloguePriceUpdates(data,pricingMaterials),[data,pricingMaterials]);
  function choosePrices(choices){if(locked||editing)throw Error('Finish editing the work item before reviewing prices.');setData(reviewCataloguePrices(data,pricingMaterials,choices));}
  useEffect(()=>{onDirty(!!editing||serialized!==baseline.current);},[data,editing,onDirty]);
+ useEffect(()=>{
+  if(!syncSharedWork||saving.current||estimateRevision<=editorRevision.current)return;
+  const clean=!editing&&serialized===baseline.current;
+  const merged=clean?initialDocument:mergeSharedDrafts(JSON.parse(baseline.current),data,initialDocument,editing?.item?.id);
+  if(!merged){setSharedConflict(true);return;}
+  editorRevision.current=estimateRevision;
+  baseline.current=JSON.stringify(initialDocument);
+  setData(merged);setSharedConflict(false);
+ },[syncSharedWork,estimateRevision,initialDocument,editing,serialized,busy]);
+
  useEffect(()=>{let active=true;requireBlankAccounting(data,handoffClient).then(()=>{if(active)setAccounting(true);}).catch(()=>{if(active)setAccounting(false);});return()=>{active=false;};},[handoffClient]);
  function update(fn){if(locked)return;setData(old=>{const d=structuredClone(old);fn(d);return d;});setError('');}
  function changeItem(eid,iid,fn){if(locked)return;if(editing){const next=workBuffer.current.resolve();fn(next.item);setEditing(next);setError('');}else update(d=>fn(d.entries.find(e=>e.id===eid).items.find(i=>i.id===iid)));}
@@ -97,7 +108,7 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
  const {total,pricingError}=useMemo(()=>{try{return {total:blankEstimateSummary(items,data),pricingError:''};}catch(e){return {pricingError:e.message};}},[items,data]);
  const itemPrices=useMemo(()=>new Map(items.map(item=>{try{return [item.id,money(blankItemPricing(item,data).price)];}catch{return [item.id,'Check pricing'];}})),[items,data]);
  async function saveThroughEditor(...args){
-  const result=await onSave(...args);
+  const result=await (syncSharedWork?onSave(args[0],args[1],args[2],editorRevision.current):onSave(...args));
   if(result?.revision!=null)editorRevision.current=result.revision;
   return result;
  }
@@ -180,6 +191,7 @@ export default function BlankSlateEditor({initialDocument,onSave,onDirty=()=>{},
  if(handoff)return <main><EstimateHandoff document={data} client={handoffClient} onSubmit={onHandoff} onOpen={onOpenHandoff} onBack={()=>setHandoff(false)}/></main>;
  return <>{pricingReview&&!locked&&!editing&&<CataloguePriceReview {...priceUpdates} onClose={()=>setPricingReview(false)} onChoose={choosePrices} preview={choices=>{const next=reviewCataloguePrices(data,pricingMaterials,choices);return {before:blankSumPricing(items,data).price,after:blankSumPricing(next.entries.flatMap(e=>e.items),next).price};}}/>}{recipeDialog==='use'&&recipeClient&&!locked&&<DefaultRecipePicker client={recipeClient} division={recipeDivision} onClose={()=>{setRecipeDialog(null);setRecipeDraft(null);}} replacingName={recipeDraft?(recipeDraft.item.name||'Untitled work draft'):''} onUse={item=>{if(locked||(editing&&editing.item.id!==recipeDraft?.item.id))throw Error('Close the current work item first.');const next={entryId:id(),isNew:true,item};if(recipeDraft)return linkReplacement(recipeDraft,next,editing?workBuffer.current.resolve():null);openWork(next);return true;}}/>}<header className="brand"><img src={logoUrl} alt="Northgate Group"/><strong>HQ / Default estimator</strong><button onClick={exitEditor}>All estimates</button></header><main className="blank-slate"><div className="blank-workspace-main">
  <div className="actions"><button disabled={locked||!!pricingError||!!editing} onClick={save}>{busy?'Working…':'Save draft'}</button><button disabled={busy} onClick={()=>openExport()}>Export Proposal</button><button disabled={locked} onClick={()=>fileInput.current.click()}>Import prototype backup</button><input hidden ref={fileInput} type="file" accept="application/json,.json" onChange={importBackup}/><button onClick={()=>downloadFile(JSON.stringify(data,null,2),'application/json','northgate-blank-slate-hq-backup.json')}>Download HQ backup</button></div>
+ {sharedConflict&&<p role="status">Another window changed this estimate. Current edits are still open; conflicting saves are blocked.</p>}
  <p role="status">{editing?'Editing a work item. Save it as a draft or include it when ready.':serialized===baseline.current?'Saved draft':'Unsaved changes'}</p>{workSaved&&<p role="status">{workSaved}</p>}{unfinishedPricingDrafts(data).length>0&&<p className="work-pricing-warning" role="status">Some work drafts need pricing or labor. They are not included in totals or ready for finalization.</p>}{(error||pricingError)&&<p role="alert">{error||pricingError}</p>}
  {!locked&&priceUpdates.updates.length>0&&<section role="status"><strong>Updated pricing available</strong><p>{priceUpdates.updates.length} catalogue values differ from saved snapshots. Nothing has changed.</p><button disabled={!!editing} onClick={()=>setPricingReview(true)}>Review pricing updates</button>{editing&&<small>Finish or keep the current work draft before reviewing prices.</small>}</section>}
  <nav className="actions" aria-label="Estimate sections">{['Estimate','Proposal','Finalization checklist','Destination'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}{onOpenPackages&&<button type="button" aria-haspopup="dialog" onClick={onOpenPackages}>Estimate Packages</button>}</nav>

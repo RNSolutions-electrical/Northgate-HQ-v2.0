@@ -11,7 +11,7 @@ const input=(label,value,change,opts={})=><label>{label}<input {...opts} value={
 const select=(label,value,change,options)=><label>{label}<select value={value??''} onChange={e=>change(e.target.value)}>{options.map(o=><option key={o[0]} value={o[0]}>{o[1]}</option>)}</select></label>;
 const routeOptions=[['home','Home Run'],['conduit','Conduit Run'],['cable','Cable Run']];
 const kindOptions=[...routeOptions,['device','Device Assembly'],['light','Lighting & Fixture'],['equipment','Equipment Connection'],['custom','Custom Assembly']];
-export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,detached=false}){
+export default function ElectricalBeta({storageKey,project,catalogue,listDrawings,loadDrawing,createDraft,onClose,onCountDrawing,sharedItems=[],publishSharedWork,detached=false}){
  const [data,showData]=useState(()=>fromStorage(storageKey)),[active,setActive]=useState(''),[tab,setTab]=useState('Work Items'),[now,setNow]=useState(Date.now),[query,setQuery]=useState(''),[std,setStd]=useState(true),[drawing,setDrawing]=useState(false),[err,setErr]=useState(''),[newName,setNewName]=useState(''),[groupName,setGroupName]=useState(''),[chosen,setChosen]=useState([]),[undo,setUndo]=useState(null);
  const run=data.runs.find(r=>r.id===active),qResult=quoteReview(data.quotes);
  const [drawingSources,setDrawingSources]=useState([]),[drawingNote,setDrawingNote]=useState(''),[savingCopy,setSavingCopy]=useState(false),[copy,setCopy]=useState(null),[copyError,setCopyError]=useState('');
@@ -19,6 +19,9 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  const [quoteFileError,setQuoteFileError]=useState('');
  const [recipeIssue,setRecipeIssue]=useState('');
  const [lastRemoved,setLastRemoved]=useState(null);
+ const [sharedStatus,setSharedStatus]=useState('');
+ const pendingNames=useRef(new Map());
+ const shared=sharedItems.find(i=>i.id===active);
  const [counterStatus,setCounterStatus]=useState(''),[counterBusy,setCounterBusy]=useState(false);
  const counterAbort=useRef(null);
  useEffect(()=>()=>counterAbort.current?.abort(),[]);
@@ -27,10 +30,12 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
   const controller=new AbortController();counterAbort.current=controller;
   setCounterBusy(true);setCounterStatus(detached?'Finding the estimate tab…':'Opening Estimate Packages…');
   try{
-   const reply=await onCountDrawing({signal:controller.signal,onUpdate:setCounterStatus});
+   const workItemId=run&&publishSharedWork?await syncWorkName(run):shared?.id;
+   if(controller.signal.aborted)return;
+   const reply=await onCountDrawing({workItemId,signal:controller.signal,onUpdate:setCounterStatus});
    if(!controller.signal.aborted)setCounterStatus(reply.message);
-  }catch{
-   if(!controller.signal.aborted)setCounterStatus('Open Estimate Packages → Open drawing coverage → Count devices in the estimate tab.');
+  }catch(error){
+   if(!controller.signal.aborted)setCounterStatus(error?.message||'Open Drawing Coverage and choose a work item to count.');
   }finally{
    counterAbort.current=null;if(!controller.signal.aborted)setCounterBusy(false);
   }
@@ -58,6 +63,43 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
  const patch=(k,fn)=>setData(d=>({...d,[k]:fn(d[k])}));
  const patchRun=fn=>patch('runs',rs=>rs.map(r=>r.id===active?fn(r):r));
  const runFields=f=>patchRun(r=>({...r,...f}));
+ function syncWorkName(candidate){
+  const existing=sharedItems.find(i=>i.id===candidate.id),name=candidate.name.trim();
+  if(!publishSharedWork)return Promise.resolve(existing?.id);
+  if(!name)return Promise.reject(Error('Enter a work-item name before syncing.'));
+  if(existing?.name===name)return Promise.resolve(existing.id);
+  const pending=pendingNames.current.get(candidate.id);
+  if(pending){
+   if(pending.name===name)return pending.promise;
+   return pending.promise.then(()=>{throw Error('The earlier name has synced. Save the edited name again.');});
+  }
+  setSharedStatus('Syncing work item…');
+  const promise=publishSharedWork({id:candidate.id,name,previousName:candidate.sharedName??existing?.name})
+   .then(result=>{
+    patch('runs',rows=>rows.map(r=>r.id===candidate.id?{...r,sharedName:name}:r));
+    setSharedStatus('Work item linked. Ready in Drawing Coverage.');return result;
+   }).catch(error=>{setSharedStatus(error.message||'Could not sync the work item. Your Beta draft is retained.');throw error;})
+   .finally(()=>pendingNames.current.delete(candidate.id));
+  pendingNames.current.set(candidate.id,{name,promise});
+  return promise;
+ }
+ function commitWorkName(candidate){if(publishSharedWork&&candidate?.name.trim())syncWorkName(candidate).catch(()=>{});}
+ useEffect(()=>{
+  if(!editorReady)return;
+  const remote=new Map(sharedItems.map(item=>[item.id,item.name]));
+  const rows=latest.current.runs;
+  if(rows.some(r=>r.sharedName&&r.sharedName===r.name&&remote.has(r.id)&&remote.get(r.id)!==r.sharedName)){
+   patch('runs',rs=>rs.map(r=>r.sharedName&&r.sharedName===r.name&&remote.has(r.id)?{...r,name:remote.get(r.id),sharedName:remote.get(r.id)}:r));
+  }
+ },[sharedItems,editorReady]);
+ function openSharedItem(item){
+  if(!latest.current.runs.some(r=>r.id===item.id)){
+   const r={...newRun(item.id,'custom'),name:item.name,sharedName:item.name};
+   patch('runs',rows=>[...rows,r]);
+  }
+  setActive(item.id);setDrawing(false);setSharedStatus('');
+ }
+
  const patchLine=(lineId,f)=>patchRun(r=>({...r,lines:r.lines.map(l=>l.id===lineId?{...l,...f}:l)}));
  const add=(kind,box)=>{const r=newRun(id(),kind);const title=kindOptions.find(x=>x[0]===kind)?.[1]||'Work item';let n=1;while(data.runs.some(x=>x.name===title+' '+n))n++;r.name=title+' '+n;r.startBoxId=box?.id||'';patch('runs',x=>[...x,r]);setActive(r.id);setDrawing(false);setTab('Work Items');};
  const materialLine=(m,f={})=>({id:id(),catalogueId:m.betaLocal?null:m.id,materialCode:m.material_code,name:m.name,notes:'',qty:'1',basis:['FT','LF','LINEAR FOOT'].includes(String(m.unit).toUpperCase())?'LF':'Fixed',unit:m.unit||'EA',price:m.price??'',hours:m.hours??'',source:m.priceSource||'Unverified',scope:'',...f});
@@ -177,10 +219,14 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
    {err&&<p role="alert">{err}</p>}
    <nav className="eb-nav" aria-label="Electrical Beta tabs">{['Work Items','Vendor Quotes','Review'].map(t=><button type="button" aria-pressed={tab===t} key={t} onClick={()=>setTab(t)}>{t}</button>)}{onCountDrawing&&<button type="button" onClick={countDrawing} disabled={counterBusy}>Count</button>}{tab==='Review'&&<button type="button" onClick={resetRehearsal}>Reset this browser rehearsal</button>}</nav>
    {counterStatus&&<p role="status">{counterStatus}</p>}
+   {sharedStatus&&<p role="status">{sharedStatus}</p>}
    {tab==='Work Items'&&<div className="eb-grid">
     <aside><h3>Work items</h3><div className="eb-row">{kindOptions.map(([k,label])=><button type="button" key={k} onClick={()=>add(k)}>+ {label}</button>)}</div>
     <button type="button" onClick={()=>{add('conduit');showDrawing(true);}}>Draw a run first</button>
     {tree()}
+    {sharedItems.some(i=>!data.runs.some(r=>r.id===i.id))&&<details open><summary>Work items from Estimate &amp; Drawing Coverage</summary>
+     <ul className="eb-items">{sharedItems.filter(i=>!data.runs.some(r=>r.id===i.id)).map(i=><li key={i.id}><button type="button" onClick={()=>openSharedItem(i)}>{i.name}</button><small>{i.draft?' Draft':' Included'}</small></li>)}</ul>
+    </details>}
     <ul className="eb-items">{data.runs.filter(r=>!r.groupId||!data.groups.some(g=>g.id===r.groupId)).map(workCard)}</ul>
     {input('New group name',groupName,setGroupName)} <button type="button" disabled={!groupName.trim()} onClick={addGroup}>{chosen.length?'Group selected':'Add group'}</button> <button type="button" disabled={!undo} onClick={restore}>Undo organization change</button>
     {lastRemoved&&<button type="button" onClick={()=>{patch('runs',rs=>[...rs,lastRemoved]);setActive(lastRemoved.id);setLastRemoved(null);}}>Restore removed work item</button>}
@@ -194,7 +240,11 @@ export default function ElectricalBeta({storageKey,project,catalogue,listDrawing
     </div>)}</aside>
     <section><h3>{run?localKey(run):'Create a run to start'}</h3>{run&&<>
     <div className="eb-row">
-     {input('Work-item name',run.name,name=>runFields({name}),{maxLength:160})}
+     {input('Work-item name',run.name,name=>runFields({name}),{maxLength:160,readOnly:!!shared&&!shared.draft,
+      onBlur:()=>commitWorkName(run),onKeyDown:event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur();}}})}
+     {publishSharedWork&&(!shared||shared.draft)&&<button type="button" onClick={()=>commitWorkName(run)} disabled={!run.name.trim()||shared?.name===run.name}>Save name &amp; sync</button>}
+     {shared&&<small>Linked to Estimate and Drawing Coverage{shared.draft?' (draft)':''}</small>}
+
      {route&&select('Run type',run.kind,kind=>runFields({kind}),routeOptions)}
      {select('Move to group',run.groupId,groupId=>arrange(d=>({...d,runs:d.runs.map(r=>r.id===active?{...r,groupId}:r)})),groupOptions)}
      {select('Link related item',run.relatedId,relatedId=>runFields({relatedId}),[['','None'],...data.runs.filter(r=>r.id!==active).map(r=>[r.id,r.name])])}
