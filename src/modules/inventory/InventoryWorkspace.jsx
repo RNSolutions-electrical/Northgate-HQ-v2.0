@@ -28,6 +28,7 @@ import { SummaryCard } from '../../components/ui/SummaryCard.jsx';
 import { Toolbar } from '../../components/ui/Toolbar.jsx';
 import { WorkspaceHeader } from '../../components/ui/WorkspaceHeader.jsx';
 import { Diagnostics, useDiagnostics } from '../../components/ui/Diagnostics.jsx';
+import { MaterialRequestPanel, useMaterialRequest } from './MaterialRequestPanel.jsx';
 import { InventoryStockBrowser } from './InventoryStockBrowser.jsx';
 import { INVENTORY_EXPORT_TYPES, inventoryExportCsv } from './inventoryExports.js';
 import { StorageLocationSetup } from './StorageLocationSetup.jsx';
@@ -488,7 +489,8 @@ function isDeveloperOrAdminRole(role) {
 }
 
 export function InventoryWorkspace({ permissions }) {
-  const { getToken } = useAuth();
+  const { getToken, userId } = useAuth();
+  const materialRequest = useMaterialRequest(userId, permissions.division);
   const { setInventoryReviewCount } = useOutletContext();
   const diagnostics = useDiagnostics();
   const [isMobile, setIsMobile] = useState(() => window.matchMedia('(max-width: 899px), (pointer: coarse)').matches);
@@ -1559,7 +1561,8 @@ export function InventoryWorkspace({ permissions }) {
     if (activeView === 'stock' || activeView === 'catalog') {
       return <>
         {cartState.error ? <StatePanel title="Cart action failed" description={cartState.error.message} tone="danger" /> : null}
-        <InventoryStockBrowser browserState={stockBrowserState} onBrowserStateChange={setStockBrowserState} model={model} loading={readModel.isLoading} error={readModel.error}
+        {canLoadInventory && userId && <MaterialRequestPanel request={materialRequest} />}
+        <InventoryStockBrowser onRequestMaterial={canLoadInventory && userId ? materialRequest.addCatalogue : undefined} browserState={stockBrowserState} onBrowserStateChange={setStockBrowserState} model={model} loading={readModel.isLoading} error={readModel.error}
           locationRecords={browseLocations}
           onAliases={setAliasItem}
           onManagePrice={canManageInventory&&['Director','Developer'].includes(permissions.role)?setPriceItem:null}

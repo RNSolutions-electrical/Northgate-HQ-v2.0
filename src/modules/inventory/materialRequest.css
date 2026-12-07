@@ -1,0 +1,9 @@
+.material-request {margin-block-end:1rem}
+.material-request-actions,.material-request-actions form {display:flex;flex-wrap:wrap;align-items:end;gap:.65rem}
+.material-request-actions label,.material-request-line label {display:grid;gap:.25rem;min-width:0}
+.material-request input,.material-request select {width:100%;min-width:0}
+.material-request-lines {display:grid;gap:.6rem;margin-block:.8rem}
+.material-request-lines fieldset {min-width:0;border:1px solid #8886;border-radius:.5rem}
+.material-request-line {display:grid;grid-template-columns:minmax(7rem,2fr) minmax(5rem,1fr) repeat(4,minmax(3.6rem,.65fr)) auto auto;gap:.55rem;align-items:end}
+.material-request-line strong {display:block}
+@media(max-width:920px){.material-request-line{grid-template-columns:repeat(3,minmax(0,1fr))}.material-request-line label:first-child{grid-column:span 2}}
