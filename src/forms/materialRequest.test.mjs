@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {PDFDocument} from 'pdf-lib';
+import {PDFArray,PDFDict,PDFDocument,PDFName,PDFRawStream} from 'pdf-lib';
 import {balance,requestRfqRows} from './materialRequestRows.mjs';
 import {supplierRfqPdf,supplierRfqCsv} from './supplierMaterialPricingV1.mjs';
 import {supplierRfqPdf as estimatePdf,supplierRfqCsv as estimateCsv,supplierRfqRows} from '../modules/estimates/workbench/supplierRfq.mjs';
@@ -28,4 +28,17 @@ test('internal form prints across pages',async()=>{
  const bytes=await materialStockroomPdf({job:'DEMO-01',lines:Array.from({length:36},()=>line)});
  const pdf=await PDFDocument.load(bytes);
  assert.equal(pdf.getPageCount(),2);
+});
+
+test('stockroom text uses full embedded fonts in PDF viewers',async()=>{
+ const pdf=await PDFDocument.load(await materialStockroomPdf({job:'DEMO-01',lines:[line]}));
+ const fonts=pdf.getPage(0).node.Resources().lookup(PDFName.of('Font'),PDFDict);
+ assert.ok(fonts.keys().length>=2);
+ for(const key of fonts.keys()){
+  const font=fonts.lookup(key,PDFDict);
+  const descendant=font.lookup(PDFName.of('DescendantFonts'),PDFArray).lookup(0,PDFDict);
+  const descriptor=descendant.lookup(PDFName.of('FontDescriptor'),PDFDict);
+  const file=descriptor.lookup(PDFName.of('FontFile2'),PDFRawStream);
+  assert.ok(file.getContentsSize()>100000,'Expected the full TrueType program rather than a glyph subset');
+ }
 });

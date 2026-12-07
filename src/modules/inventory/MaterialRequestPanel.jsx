@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
+import {ChevronDown,ShoppingCart} from 'lucide-react';
 import {balance,requestRfqRows} from '../../forms/materialRequestRows.mjs';
 import {supplierRfqCsv,supplierRfqPdf} from '../../forms/supplierMaterialPricingV1.mjs';
 import {materialStockroomPdf} from '../../forms/materialStockroomV1.mjs';
@@ -25,7 +26,6 @@ export function useMaterialRequest(user,division){
   change(d=>({...d,active:ref,drafts:{...d.drafts,[ref]:d.drafts[ref]??{job:label.trim(),lines:[]}}}));};
  const blank=()=>({id:crypto.randomUUID(),description:'',part:'',unit:'EA',needed:'1',onHand:'',pulled:''});
  function insert(fields){
-  setOpen(true);
   const candidate={...blank(),...fields};
   change(d=>{
    const active=d.active||'unassigned', current=d.drafts[active]??{job:'Unassigned draft',lines:[]};
@@ -55,6 +55,7 @@ function save(payload,type,name){
 export function MaterialRequestPanel({request}){
  const [ref,setRef]=useState(''),[mode,setMode]=useState('shortage'),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const {data,job}=request;
+ const bodyId=useId(),toggle=useRef(null),count=job?.lines.length??0;
  const setRow=(id,patch)=>request.update(d=>({...d,lines:d.lines.map(r=>r.id===id?{...r,...patch}:r)}));
  async function output(kind){
   setBusy(true);setError('');
@@ -75,10 +76,14 @@ export function MaterialRequestPanel({request}){
    }
   }catch(e){setError(e.message);} finally{setBusy(false);}
  }
- return <section className="card workspace-card material-request" aria-label="Material Request">
-  <button type="button" className="secondary-button" aria-expanded={request.open} onClick={()=>request.setOpen(!request.open)}>Material Request{job?.lines.length?` (${job.lines.length})`:''}</button>
-  {request.open&&<>
-   <p>Build a job list without an estimate. Drafts stay in this browser. Nothing changes stock or sends to a supplier.</p>
+ return <aside className="card material-request" aria-label="Material Request cart" onKeyDown={e=>{if(request.open&&e.key==='Escape'){e.stopPropagation();request.setOpen(false);toggle.current?.focus();}}}>
+  <button ref={toggle} type="button" className="secondary-button material-request-toggle" aria-expanded={request.open} aria-controls={bodyId} onClick={()=>request.setOpen(!request.open)}>
+   <ShoppingCart size={17} aria-hidden="true"/><span>Material Request</span>
+   <span className="material-request-count" aria-live="polite" aria-label={`${count} material lines`}>{count}</span>
+   <ChevronDown className="material-request-chevron" size={16} aria-hidden="true"/>
+  </button>
+  <div className="material-request-body" id={bodyId} hidden={!request.open}>
+   <p className="material-request-note">Drafts stay in this browser. Nothing changes stock or sends to a supplier.</p>
    {request.storageError&&<p role="alert">This browser could not save the draft. Keep this page open and export before leaving.</p>}
    <div className="material-request-actions">
     <label>Saved job lists<select value={data.active} onChange={e=>request.pick(e.target.value)}><option value="">Select a draft</option>{Object.entries(data.drafts).map(([k,d])=><option key={k} value={k}>{d.job}</option>)}</select></label>
@@ -106,6 +111,6 @@ export function MaterialRequestPanel({request}){
     </div>
    </>}
    {error&&<p role="alert">{error}</p>}
-  </>}
- </section>;
+  </div>
+ </aside>;
 }

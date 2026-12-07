@@ -1561,15 +1561,19 @@ export function InventoryWorkspace({ permissions }) {
     if (activeView === 'stock' || activeView === 'catalog') {
       return <>
         {cartState.error ? <StatePanel title="Cart action failed" description={cartState.error.message} tone="danger" /> : null}
-        {canLoadInventory && userId && <MaterialRequestPanel request={materialRequest} />}
-        <InventoryStockBrowser onRequestMaterial={canLoadInventory && userId ? materialRequest.addCatalogue : undefined} browserState={stockBrowserState} onBrowserStateChange={setStockBrowserState} model={model} loading={readModel.isLoading} error={readModel.error}
-          locationRecords={browseLocations}
-          onAliases={setAliasItem}
-          onManagePrice={canManageInventory&&['Director','Developer'].includes(permissions.role)?setPriceItem:null}
-          fullCatalogue={activeView === 'catalog'} onScopeChange={full => updateInventoryView(full ? 'catalog' : 'stock')}
-          canTransact={canTransact} busy={cartActionInProgress} quantities={candidateQuantities} messages={candidateMessages}
-          onQuantityChange={updateCandidateQuantity} onAdd={handleAddCandidate} scanBinId={scanBinId}
-          onClearScan={() => navigate(`/inventory?view=${activeView}`)} />
+        <div className={`material-request-layout${canLoadInventory && userId ? ' has-request-cart' : ''}${materialRequest.open ? ' request-cart-open' : ''}`}>
+          <div className="material-request-catalogue">
+            <InventoryStockBrowser onRequestMaterial={canLoadInventory && userId ? materialRequest.addCatalogue : undefined} browserState={stockBrowserState} onBrowserStateChange={setStockBrowserState} model={model} loading={readModel.isLoading} error={readModel.error}
+              locationRecords={browseLocations}
+              onAliases={setAliasItem}
+              onManagePrice={canManageInventory&&['Director','Developer'].includes(permissions.role)?setPriceItem:null}
+              fullCatalogue={activeView === 'catalog'} onScopeChange={full => updateInventoryView(full ? 'catalog' : 'stock')}
+              canTransact={canTransact} busy={cartActionInProgress} quantities={candidateQuantities} messages={candidateMessages}
+              onQuantityChange={updateCandidateQuantity} onAdd={handleAddCandidate} scanBinId={scanBinId}
+              onClearScan={() => navigate(`/inventory?view=${activeView}`)} />
+          </div>
+          {canLoadInventory && userId && <MaterialRequestPanel request={materialRequest} />}
+        </div>
       </>;
     }
     if (activeView === 'scan' && !isMobile) {
