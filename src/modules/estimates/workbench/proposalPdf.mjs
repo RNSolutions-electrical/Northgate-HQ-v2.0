@@ -1,3 +1,5 @@
+import {guidedReviewStatus} from './guidedReview.mjs';
+import {guidedAnswers} from './guidedEstimate.mjs';
 import {requireDraftPricingComplete} from './workDraftReadiness.mjs';
 import {money} from './model.mjs';
 import {sumPricing} from './pricing.mjs';
@@ -16,21 +18,21 @@ export async function exportApprovedProposalPdf(snapshot,{totalOnly=false}={}){
  if(!snapshot?.workbench_document)throw new Error('The approved Workbench snapshot is unavailable. Reopen the estimate and try again.');
  return buildProposal({...snapshot.workbench_document,name:snapshot.title||snapshot.workbench_document.name,customer:snapshot.customer_name||snapshot.workbench_document.customer},Number(snapshot.pricing_total),{date:snapshot.approved_at,totalOnly});
 }
-export async function exportInternalEstimateReviewPdf(source,{approved=false,...options}={}){
+export async function exportInternalEstimateReviewPdf(source,{approved=false,guidedEvents=[],guidedRequestId,...options}={}){
  const snapshot=approved?source:null;
  if(approved&&!snapshot?.workbench_document)throw new Error('The approved Workbench snapshot is unavailable. Reopen the estimate and try again.');
  if(!source||typeof source!=='object')throw new Error('The estimate is unavailable.');
  const doc=snapshot?{...snapshot.workbench_document,name:snapshot.title||snapshot.workbench_document.name,customer:snapshot.customer_name||snapshot.workbench_document.customer}:source;
- return buildProposal(doc,null,{draft:!approved,date:snapshot?.approved_at,review:internalEstimateReview(doc,snapshot,options)});
+ return buildProposal(doc,null,{draft:!approved,date:snapshot?.approved_at,review:internalEstimateReview(doc,snapshot,options),guidedEvents,guidedRequestId});
 }
-export async function exportInternalEstimateAuditPdf(source,{approved=false,costs=false,notes=false}={}){
+export async function exportInternalEstimateAuditPdf(source,{approved=false,costs=false,notes=false,guidedEvents=[],guidedRequestId}={}){
  const snapshot=approved?source:null;
  if(approved&&!snapshot?.workbench_document)throw new Error('The approved Workbench snapshot is unavailable. Reopen the estimate and try again.');
  if(!source||typeof source!=='object')throw new Error('The estimate is unavailable.');
  const doc=snapshot?{...snapshot.workbench_document,name:snapshot.title||snapshot.workbench_document.name,customer:snapshot.customer_name||snapshot.workbench_document.customer}:source;
- return buildProposal(doc,null,{draft:!approved,date:snapshot?.approved_at,review:internalEstimateAudit(doc,snapshot,{costs,notes}),audit:true});
+ return buildProposal(doc,null,{draft:!approved,date:snapshot?.approved_at,review:internalEstimateAudit(doc,snapshot,{costs,notes}),audit:true,guidedEvents,guidedRequestId});
 }
-async function buildProposal(document,total,{draft=false,date,totalOnly=false,review,audit=false}={}){
+async function buildProposal(document,total,{draft=false,date,totalOnly=false,review,audit=false,guidedEvents=[],guidedRequestId}={}){
  const {PDFDocument,rgb,pushGraphicsState,popGraphicsState,concatTransformationMatrix}=await import('pdf-lib');
  const [{default:fontkit},assets]=await Promise.all([import('@pdf-lib/fontkit'),proposalBranding()]);
  const pdf=await PDFDocument.create();pdf.registerFontkit(fontkit);
@@ -129,6 +131,24 @@ async function buildProposal(document,total,{draft=false,date,totalOnly=false,re
      paragraph(line.name,{size:10,font:bold,gap:2,indent:24});
      rows(line.rows,24);
     }
+   }
+  }
+  const questionnaire=!review.limited&&document.guidedEstimate?.version===1?guidedReviewStatus(document,guidedEvents,guidedRequestId):null;
+  if(questionnaire){
+   continuedWork='';newPage();paragraph('Additional Considerations: internal questionnaire',{size:12,font:bold});
+   paragraph(`${questionnaire.remainingQuestions.length} of ${questionnaire.questions.length} checks need attention. Not for client distribution.`,{size:10,color:muted});
+   questionnaire.questions.forEach((row,index)=>{
+    ensure(51);
+    paragraph((index+1)+'. '+row.text,{size:10,font:bold,gap:2});
+    paragraph((guidedAnswers[row.answer]||'Unanswered')+(row.state==='review'?' - reviewer attention':row.state==='reason-required'?' - reason missing':'')+(row.reason?' | Reason: '+row.reason:'')+(questionnaire.clearances.has('question:'+row.id)?' | Explicitly cleared':''),{size:10,indent:14,gap:5});
+   });
+   if(questionnaire.scope.length){
+    ensure(48);paragraph('Category decisions',{size:11,font:bold});
+    rows(questionnaire.scope.map(row=>row.label+' | '+(row.status||'Unreviewed')));
+   }
+   if(questionnaire.history.length){
+    ensure(48);paragraph('Internal review history',{size:11,font:bold});
+    rows(questionnaire.history.map(event=>event.action+' | '+event.target+' | '+(event.actor_name||event.actor)+' | '+event.happened_at+(event.value?' | '+event.value:'')+(event.note?' | '+event.note:'')));
    }
   }
  }else{

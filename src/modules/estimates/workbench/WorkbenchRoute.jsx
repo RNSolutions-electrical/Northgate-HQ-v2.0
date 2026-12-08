@@ -1,3 +1,4 @@
+import GuidedReviewPanel from './GuidedReviewPanel.jsx';
 import RibbonGlyph from './RibbonGlyph.jsx';
 import EstimatorRibbon,{workspaceFavoriteCommands} from './EstimatorRibbon.jsx';
 import DrawingAssemblyActions from './DrawingAssemblyActions.jsx';
@@ -270,6 +271,43 @@ export default function WorkbenchRoute({libraryOnly=false}){
   for(let offset=0;offset<ids.length;offset+=100){if(!current())throw Error('Estimate account changed.');const result=await db.from('items').select(catalogueFields).in('id',ids.slice(offset,offset+100)).eq('is_active',true).eq('is_archived',false).eq('estimating_enabled',true);if(!current())throw Error('Estimate account changed.');if(result.error)throw result.error;rows.push(...(result.data||[]).map(catalogueMaterial));}
   return rows;
  },[getToken,permissions.userId]);
+ const guidedPilot=(import.meta.env.VITE_APP_ENV==='development'&&import.meta.env.VITE_GUIDED_ESTIMATE==='true')||
+  (import.meta.env.VITE_APP_ENV==='staging'&&import.meta.env.VITE_GUIDED_ESTIMATE!=='false'&&
+   /^https:\/\/fazfwzbuesvzhgodckiw\.supabase\.co\/?$/.test(import.meta.env.VITE_SUPABASE_URL??''));
+ const guidedReviewId=selectedReview?.destination_key==='standalone_estimate'&&selectedReview?.proposed_payload?.guidedEstimate?selectedReview.destination_id:null;
+ const guidedHistoryEstimateId=guidedReviewId?selectedReview.estimate_id:selected?.estimate_id;
+ const [guidedReady,setGuidedReady]=useState(null);
+ const markGuidedReady=useCallback(ready=>setGuidedReady({id:guidedReviewId,ready}),[guidedReviewId]);
+ const loadGuidedHistory=useCallback(async()=>{
+  if(!guidedHistoryEstimateId)return [];
+  const db=await client(),{data,error}=await db.rpc('read_guided_estimate_review_events',{p_estimate_id:guidedHistoryEstimateId});
+  if(error)throw error;return data??[];
+ },[client,guidedHistoryEstimateId]);
+ const [pendingGuided,setPendingGuided]=useState(null);
+ const [pendingGuidedError,setPendingGuidedError]=useState('');
+ const pendingGuidedEstimateId=guidedPilot&&permissions.canEstimate&&!permissions.canApproveEstimates&&
+  !personalMode&&!legacy&&selected?.estimates?.status==='submitted'&&selected.document?.guidedEstimate?selected.estimate_id:null;
+ useEffect(()=>{
+  let active=true;setPendingGuided(null);setPendingGuidedError('');
+  if(pendingGuidedEstimateId) (async()=>{
+   const db=await client(),{data,error}=await db.rpc('read_guided_pending_request',{p_estimate_id:pendingGuidedEstimateId});
+   if(error)throw error;
+   if(active&&data?.[0])setPendingGuided({estimateId:pendingGuidedEstimateId,request:data[0]});
+  })().catch(e=>{if(active)setPendingGuidedError(e.message);});
+  return()=>{active=false;};
+ },[client,pendingGuidedEstimateId,selected?.revision]);
+ async function recordGuidedAction(source,update){
+  const db=await client(),{data,error}=await db.rpc('record_guided_estimate_review_event',{
+   p_request_id:source.destination_id,p_expected_revision:source.destination_version,p_expected_hash:source.payload_hash,
+   p_action:update.action,p_target:update.target,p_value:update.value,p_note:update.note});
+  if(error)throw error;return data;
+ }
+ async function recordGuidedReview(update){
+  const source=currentReview.current;
+  if(!guidedPilot||!source||source.destination_id!==guidedReviewId)throw Error('Open the current guided submission first.');
+  return recordGuidedAction(source,update);
+ }
+ const guidedCanApprove=!guidedReviewId||guidedPilot&&guidedReady?.id===guidedReviewId&&guidedReady.ready;
  const recipeSessionClient=useCallback(async()=>{
   const current=()=>recipeMounted.current&&recipeActor.current===permissions.userId;
   const token=await getSupabaseAccessToken(bindTokenToActor(getToken,permissions.userId,current));
@@ -339,7 +377,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
     const ids=workbenches.map(row=>row.estimate_id);
     const [links,snapshots]=await Promise.all([
      db.from('estimate_workflow_handoffs').select('id,estimate_id,job_id,change_order_id,destination,source_version,source_revision').in('estimate_id',ids),
-     db.from('estimate_snapshots').select('id,estimate_id,approved_at,approved_by,approval_note,title,customer_name,pricing_total,workbench_document').in('estimate_id',ids).order('approved_at',{ascending:false}),
+     db.from('estimate_snapshots').select('id,estimate_id,approved_at,approved_by,approval_note,title,customer_name,pricing_total,workbench_document'+(guidedPilot?',guided_review_request_id':'')).in('estimate_id',ids).order('approved_at',{ascending:false}),
     ]);
     if(links.error)throw links.error;
     if(snapshots.error)throw snapshots.error;
@@ -354,7 +392,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
    if(generation!==reloadGeneration.current)return;
    librarySettings.current=rates;library.current=assemblies;setHandoffs(nextHandoffs);setCatalogue(materials);setRows(workbenches.map(row=>({...row,snapshot:snapshotsByEstimate.get(row.estimate_id)||null})));
   }catch(e){if(generation===reloadGeneration.current){setRows([]);setError(e.message);}}finally{if(generation===reloadGeneration.current){setLoadedScope(scope);setLoading(false);}}
- },[client,division,libraryOnly,personalMode,reviewMode,archivedMode,scope]);
+ },[client,division,libraryOnly,personalMode,reviewMode,archivedMode,scope,guidedPilot]);
  useEffect(()=>{if(reviewMode&&location.state?.reviewDestinationId&&reviewRows.length){const row=reviewRows.find(item=>item.destination_id===location.state.reviewDestinationId);if(row)setSelectedReview(row);}},[reviewMode,reviewRows,location.state?.reviewDestinationId]);
  useEffect(()=>{if(!permissions.isLoading&&(permissions.canEstimate||permissions.canApproveEstimates||permissions.canSavePersonalWork))reload();else if(!permissions.isLoading)setLoading(false);return()=>{reloadGeneration.current++;};},[permissions.isLoading,permissions.canEstimate,permissions.canApproveEstimates,permissions.canSavePersonalWork,reload]);
  useEffect(()=>{const warn=e=>{if(dirty.current||counterActionsRef.current?.refreshBlocker?.()||betaActionsRef.current?.refreshBlocker?.()){e.preventDefault();e.returnValue='';}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
@@ -482,7 +520,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
   const db=await client();
   const {data:snapshotId,error}=await db.rpc('approve_workbench_estimate',{p_estimate_id:active.current.estimate_id,p_approval_note:note||null});
   if(error)throw error;
-  const snapshotResponse=await db.from('estimate_snapshots').select('id,estimate_id,approved_at,approved_by,approval_note,title,customer_name,pricing_total,workbench_document').eq('id',snapshotId).single();
+  const snapshotResponse=await db.from('estimate_snapshots').select('id,estimate_id,approved_at,approved_by,approval_note,title,customer_name,pricing_total,workbench_document'+(guidedPilot?',guided_review_request_id':'')).eq('id',snapshotId).single();
   if(snapshotResponse.error)throw snapshotResponse.error;
   const snapshot=snapshotResponse.data;
   const next={...active.current,estimates:{...active.current.estimates,status:'approved',submitted_at:snapshot.approved_at},snapshot};
@@ -592,6 +630,7 @@ export default function WorkbenchRoute({libraryOnly=false}){
  async function reviewOfficial(decision){
   const source=selectedReview,note=workflow.reason.trim();
   if(reviewing.current||workflow.busy||!source||!note)return;
+  if(decision==='approve'&&!guidedCanApprove){setWorkflow(current=>({...current,error:'Finish the guided checks before approving.'}));return;}
   reviewing.current=true;setWorkflow(current=>({...current,busy:true,error:'',success:''}));
   try{
    const db=await client(),response=await db.rpc('review_standalone_estimate',{p_request_id:source.destination_id,p_expected_revision:source.destination_version,p_expected_hash:source.payload_hash,p_decision:decision,p_note:note});
@@ -625,14 +664,15 @@ export default function WorkbenchRoute({libraryOnly=false}){
     {workflow.error&&<p role="alert">{workflow.error}</p>}
     {workflow.success&&<p role="status">{workflow.success}</p>}
     <div className="job-financials-form__actions">
-     <button className="primary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>selectedReview.destination_key==='standalone_estimate'?reviewOfficial('approve'):reviewPersonal('apply')}>{selectedReview.destination_key==='standalone_estimate'?'Approve estimate':'Promote to Official Draft'}</button>
+     <button className="primary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()||!guidedCanApprove} onClick={()=>selectedReview.destination_key==='standalone_estimate'?reviewOfficial('approve'):reviewPersonal('apply')}>{selectedReview.destination_key==='standalone_estimate'?'Approve estimate':'Promote to Official Draft'}</button>
      <button className="secondary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>selectedReview.destination_key==='standalone_estimate'?reviewOfficial('return'):reviewPersonal('return')}>Return for Changes</button>
      {selectedReview.destination_key!=='standalone_estimate'&&<button className="secondary-button" type="button" disabled={workflow.busy||!workflow.reason.trim()} onClick={()=>reviewPersonal('decline')}>Decline</button>}
     </div>
    </div>
+   {!!guidedReviewId&&guidedPilot&&<GuidedReviewPanel key={guidedReviewId} document={reviewDocument} request={selectedReview} loadEvents={loadGuidedHistory} record={recordGuidedReview} onReady={markGuidedReady}/>}
   </div>;
   return <section className="workspace-stack">
-   <EditorFrame fitViewport leadingContent={reviewPanel} document={reviewDocument} permissions={{...permissions,personalOnly:false,personalLocked:true}} onDirty={()=>{}} onExit={()=>setSelectedReview(null)} onReloadLibrary={async()=>[]}/>
+   <EditorFrame fitViewport leadingContent={reviewPanel} document={reviewDocument} loadGuidedReviewEvents={guidedPilot&&guidedReviewId?loadGuidedHistory:undefined} guidedReviewRequestId={guidedReviewId} permissions={{...permissions,personalOnly:false,personalLocked:true}} onDirty={()=>{}} onExit={()=>setSelectedReview(null)} onReloadLibrary={async()=>[]}/>
   </section>;
  }
  if(selected){
@@ -817,8 +857,10 @@ export default function WorkbenchRoute({libraryOnly=false}){
    }:undefined} onApplyQuantities={permissions.canEstimate&&selected.estimates?.status==='draft'&&selected.document.blankSlateVersion===1?async(changes,allowDirtySave)=>{
     await saveDrawingEstimateChange(document=>applyTakeoffQuantities(document,changes),allowDirtySave);
    }:undefined}/>}
+   {pendingGuidedEstimateId&&pendingGuidedError&&<p role="alert">{pendingGuidedError}</p>}
+   {pendingGuidedEstimateId&&pendingGuided?.estimateId===pendingGuidedEstimateId&&<GuidedReviewPanel key={pendingGuided.request.destination_id} document={document} request={pendingGuided.request} loadEvents={loadGuidedHistory} record={update=>recordGuidedAction(pendingGuided.request,update)} flagsOnly/>}
    {officialPending&&permissions.canApproveEstimates&&<button type="button" className="secondary-button" onClick={()=>switchView('review')}>Review submission</button>}
-   <EditorFrame fitViewport onOpenPackages={!personalMode&&document.blankSlateVersion===1?openPackages:undefined} drawingCounts={coverageSummary?.id===selected.estimate_id?coverageSummary:undefined} key={selected.estimate_id||selected.personal_id} drawingEditorRef={drawingEditorRef} workspaceTools={estimateTools} estimateLabel={betaAvailable?'HQ / Estimate':modernSupported&&legacy?'HQ / Legacy':undefined} selectedSharedItemId={linkedSelection.forRole('Estimate')?.id} selectedSharedItemToken={linkedSelection.forRole('Estimate')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Estimate',id):undefined} syncSharedWork={syncSharedWork} estimateRevision={selected.revision} recipeClient={!personalMode&&permissions.canEstimate&&!officialPending&&!officialApproved?recipeSessionClient:undefined} recipeDivision={division} onLoadPricingMaterials={!personalLocked&&!officialPending&&!officialApproved?loadPricingMaterials:undefined} document={document} onLoadLibraryRates={loadLibraryRates} onSave={save} onApprove={personalMode?undefined:approve} approvedSnapshot={approvedSnapshot} onCatalogueMaterial={!personalMode&&permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={personalMode?undefined:archiveAssembly} onArchiveEstimate={!personalMode&&!officialPending&&permissions.canArchiveRecords?archiveEstimate:undefined} onCreateRevision={personalMode?undefined:createRevision} version={selected.estimates?.version_number||1} onOpenOriginal={!personalMode&&selected.estimates?.revision_of?()=>{const original=rows.find(r=>r.estimate_id===selected.estimates.revision_of);if(!original){setError('The previous version is unavailable. Return to All estimates and refresh.');return;}openRecord(original);}:undefined} permissions={{...permissions,personalOnly:personalMode,personalLocked:personalLocked||officialPending,canApproveEstimates:permissions.canApproveEstimates&&!officialPending}} onDirty={markDirty} onExit={exit} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} accountingClient={client} handoffClient={personalMode?undefined:client} onHandoff={personalMode?undefined:submitHandoff} onOpenHandoff={personalMode?undefined:openHandoff} existingHandoff={personalMode?null:handoffs[selected.estimate_id]} checklistConfig={checklistConfig} onReloadChecklist={reloadChecklist} canManageChecklist={!personalMode&&permissions.canEditCatalog} isDeveloper={permissions.canAccessDeveloper} onChecklistDefinition={personalMode?undefined:saveChecklistDefinition} associatedJob={personalMode?null:associatedJob} onOpenJob={personalMode?undefined:()=>openHandoff(handoffs[selected.estimate_id])}/>
+   <EditorFrame fitViewport guidedEnabled={guidedPilot&&division==='Electrical'&&!personalMode&&!legacy} loadGuidedReviewEvents={guidedPilot?loadGuidedHistory:undefined} onOpenPackages={!personalMode&&document.blankSlateVersion===1?openPackages:undefined} drawingCounts={coverageSummary?.id===selected.estimate_id?coverageSummary:undefined} key={selected.estimate_id||selected.personal_id} drawingEditorRef={drawingEditorRef} workspaceTools={estimateTools} estimateLabel={betaAvailable?'HQ / Estimate':modernSupported&&legacy?'HQ / Legacy':undefined} selectedSharedItemId={linkedSelection.forRole('Estimate')?.id} selectedSharedItemToken={linkedSelection.forRole('Estimate')?.token} onSelectSharedItem={betaAvailable?id=>linkedSelection.select('Estimate',id):undefined} syncSharedWork={syncSharedWork} estimateRevision={selected.revision} recipeClient={!personalMode&&permissions.canEstimate&&!officialPending&&!officialApproved?recipeSessionClient:undefined} recipeDivision={division} onLoadPricingMaterials={!personalLocked&&!officialPending&&!officialApproved?loadPricingMaterials:undefined} document={document} onLoadLibraryRates={loadLibraryRates} onSave={save} onApprove={personalMode?undefined:approve} approvedSnapshot={approvedSnapshot} onCatalogueMaterial={!personalMode&&permissions.canEditCatalog?catalogueSave:undefined} onArchiveAssembly={personalMode?undefined:archiveAssembly} onArchiveEstimate={!personalMode&&!officialPending&&permissions.canArchiveRecords?archiveEstimate:undefined} onCreateRevision={personalMode?undefined:createRevision} version={selected.estimates?.version_number||1} onOpenOriginal={!personalMode&&selected.estimates?.revision_of?()=>{const original=rows.find(r=>r.estimate_id===selected.estimates.revision_of);if(!original){setError('The previous version is unavailable. Return to All estimates and refresh.');return;}openRecord(original);}:undefined} permissions={{...permissions,personalOnly:personalMode,personalLocked:personalLocked||officialPending,canApproveEstimates:permissions.canApproveEstimates&&!officialPending}} onDirty={markDirty} onExit={exit} onReloadLibrary={async()=>{library.current=await loadAssemblyLibrary(await client(),division);return structuredClone(library.current);}} accountingClient={client} handoffClient={personalMode?undefined:client} onHandoff={personalMode?undefined:submitHandoff} onOpenHandoff={personalMode?undefined:openHandoff} existingHandoff={personalMode?null:handoffs[selected.estimate_id]} checklistConfig={checklistConfig} onReloadChecklist={reloadChecklist} canManageChecklist={!personalMode&&permissions.canEditCatalog} isDeveloper={permissions.canAccessDeveloper} onChecklistDefinition={personalMode?undefined:saveChecklistDefinition} associatedJob={personalMode?null:associatedJob} onOpenJob={personalMode?undefined:()=>openHandoff(handoffs[selected.estimate_id])}/>
 
   </section>;
  }

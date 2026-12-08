@@ -1,0 +1,35 @@
+"""Synthetic browser smoke test. Start scripts/serve-estimating-test.mjs first."""
+import os
+from playwright.sync_api import sync_playwright, expect
+with sync_playwright() as p:
+    b=p.chromium.launch(executable_path=os.environ.get('GUIDED_CHROMIUM_PATH'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+    page=b.new_page()
+    failures=[]
+    page.on("pageerror",lambda error: failures.append(str(error)))
+    page.goto('http://127.0.0.1:5320/tests/browser/guided-estimate.html')
+    page.get_by_role('button',name='Start guided workflow').click()
+    page.get_by_role('button',name='7. Complete the questionnaire').click()
+    question=page.get_by_label('Did you compare the architectural and electrical lighting schedules and account for differences?',exact=True)
+    question.select_option('na')
+    page.get_by_role('textbox',name='Required reason for Not Applicable').fill('No lighting scope')
+    page.get_by_role('button',name='Save guided draft').click()
+    page.reload()
+    expect(question).to_have_value('na')
+    expect(page.get_by_role('textbox',name='Required reason for Not Applicable')).to_have_value('No lighting scope')
+    page.get_by_role('button',name='Open synthetic submission').click()
+    expect(page.get_by_test_id('readiness')).to_have_text('Needs review')
+    expect(page.get_by_text('100 receptacles, MC wiring selected',exact=False)).to_be_visible()
+    page.get_by_role('textbox',name='Internal note').fill('Verify device wiring in the run takeoff.')
+    page.get_by_role('button',name='Save review note').click()
+    expect(page.get_by_text('Verify device wiring in the run takeoff.',exact=True)).to_be_visible()
+    page.get_by_role('button',name='Clear flag',exact=True).click()
+    page.get_by_text('Questionnaire (1 open)',exact=True).click()
+    page.get_by_role('button',name='Clear No',exact=True).click()
+    expect(page.get_by_test_id('readiness')).to_have_text('Ready for approval')
+    page.get_by_role('button',name='Simulate returned and resubmitted').click()
+    expect(page.get_by_test_id('readiness')).to_have_text('Needs review')
+    expect(page.get_by_text('Verify device wiring in the run takeoff.',exact=True)).to_be_visible()
+    expect(page.get_by_role('button',name='Clear flag',exact=True)).to_be_visible()
+    assert not failures, failures
+    b.close()
+print('PASS: draft reload, auto flag, note, explicit clearance, and new-review persistence.')

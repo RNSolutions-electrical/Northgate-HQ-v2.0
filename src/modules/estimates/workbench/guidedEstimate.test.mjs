@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {guidedSteps,guidedQuestions,startGuidedEstimate,changeGuidedEstimate,readGuidedEstimate,guidedQuestionnaire} from './guidedEstimate.mjs';
+test('guided state is opt-in, versioned, and remains part of the same estimate',()=>{
+ const doc={entries:[{id:'fixture-group'}]};
+ assert.equal(readGuidedEstimate(doc),null);
+ let guided=startGuidedEstimate(doc);
+ assert.strictEqual(guided.entries,doc.entries);
+ assert.equal(guidedSteps.length,9);
+ assert.equal(readGuidedEstimate(guided).current,'package');
+ guided=changeGuidedEstimate(guided,{type:'step',id:'questionnaire'});
+ guided=changeGuidedEstimate(guided,{type:'complete',id:'package',complete:true});
+ const restored=JSON.parse(JSON.stringify(guided));
+ assert.equal(readGuidedEstimate(restored).current,'questionnaire');
+ assert.deepEqual(readGuidedEstimate(restored).completed,['package']);
+ assert.strictEqual(startGuidedEstimate(restored),restored);
+ assert.throws(()=>startGuidedEstimate({guidedEstimate:{version:2}}),/not supported/);
+});
+test('questionnaire has 30 stable keys, does not default answers, and tracks No and N/A accurately',()=>{
+ let doc=startGuidedEstimate({});
+ assert.equal(guidedQuestions.length,30);
+ assert.equal(new Set(guidedQuestions.map(q=>q.id)).size,30);
+ assert.equal(guidedQuestionnaire(doc).open.length,30);
+ const answer=(id,value,reason)=>{doc=changeGuidedEstimate(doc,{type:'answer',id,value,reason});};
+ answer('q01','yes');answer('q02','no');answer('q03','na');answer('q04','na','Not in bid scope');
+ assert.equal(guidedQuestionnaire(doc).open.length,28);
+ assert.deepEqual(guidedQuestionnaire(doc).questions.slice(0,4).map(q=>q.state),['addressed','review','reason-required','addressed']);
+ answer('q04','yes');
+ assert.equal(readGuidedEstimate(doc).answers.q04.reason,undefined);
+ answer('q04','');
+ assert.equal(readGuidedEstimate(doc).answers.q04,undefined);
+ assert.throws(()=>answer('q05','forged'),/supported/);
+ assert.throws(()=>answer('__proto__','yes'),/Invalid/);
+});

@@ -111,3 +111,31 @@ test('extended costs and included selling are authoritative for locked lines and
  assert.match(replaced,/Included quote selling value before estimate-level charges: \$330\.00/);
  assert.match(replaced,/Selected selling subtotal before estimate-level charges: \$363\.00/);
 });
+
+test('guided questionnaire appends to full internal review but never to customer or filtered exports',async()=>{
+ const {startGuidedEstimate,changeGuidedEstimate}=await import('../src/modules/estimates/workbench/guidedEstimate.mjs');
+ let doc=startGuidedEstimate(fixture());
+ doc=changeGuidedEstimate(doc,{type:'answer',id:'q01',value:'na',reason:'PRIVATE GUIDED DECISION'});
+ doc=changeGuidedEstimate(doc,{type:'answer',id:'q02',value:'no'});
+ const full=join(await inspect(await exportInternalEstimateReviewPdf(doc)));
+ assert.match(full,/Additional Considerations: internal questionnaire/);
+ assert.match(full,/29 of 30 checks need attention/);
+ assert.match(full,/PRIVATE GUIDED DECISION/);
+ assert.match(full,/No - reviewer attention/);
+ assert.match(full,/30\. Did you confirm who provides the lighting package/);
+ const client=join(await inspect(await exportDraftProposalPdf(doc)));
+ const partial=join(await inspect(await exportInternalEstimateReviewPdf(doc,{entryKeys:['one']})));
+ for(const x of [client,partial])assert.doesNotMatch(x,/internal questionnaire|PRIVATE GUIDED DECISION/);
+});
+
+test('guided review events appear in the internal appendix, not in the customer proposal',async()=>{
+ const {startGuidedEstimate,changeGuidedEstimate}=await import('../src/modules/estimates/workbench/guidedEstimate.mjs');
+ const doc=changeGuidedEstimate(startGuidedEstimate(fixture()),{type:'answer',id:'q01',value:'no'});
+ const events=[{id:1,request_id:'test-review',action:'clear',target:'question:q01',value:'',actor:'reviewer',happened_at:'2026-12-07T00:00:00Z',note:'PRIVATE REVIEW ACTION'}];
+ const full=join(await inspect(await exportInternalEstimateReviewPdf(doc,{guidedEvents:events,guidedRequestId:'test-review'})));
+ assert.match(full,/29 of 30 checks need attention/);
+ assert.match(full,/Explicitly cleared/);
+ assert.match(full,/PRIVATE REVIEW ACTION/);
+ const proposal=join(await inspect(await exportDraftProposalPdf(doc)));
+ assert.doesNotMatch(proposal,/PRIVATE REVIEW ACTION|Additional Considerations/);
+});
