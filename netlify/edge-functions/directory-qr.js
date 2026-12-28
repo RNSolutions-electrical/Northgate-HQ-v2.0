@@ -1,7 +1,7 @@
 // Single-purpose RN Solutions URL for the existing, server-gated directory.
 // Keep all project addresses in the directory service, never in this public repository.
 const UPSTREAM = 'https://northgate-project-email-directory.crncmk.chatgpt.site/';
-const ROUTES = new Set(['/directoryQR','/directoryQR/','/directoryqr','/directoryqr/']);
+const ROUTES = new Set(['/directoryQR','/directoryQR/','/directoryqr','/directoryqr/','/SAK/directory','/SAK/directory/','/sak/directory','/sak/directory/']);
 const headers = {
   'content-type': 'text/html; charset=utf-8',
   'cache-control': 'private, no-store, max-age=0',
@@ -33,10 +33,11 @@ export default async function directoryQR(request) {
     }
     let html = await upstream.text();
     if (method === 'GET' && html.includes('com-inbound-')) return reply('Project email directory is temporarily unavailable.', 502);
-    html = html.replace('action="/"', 'action="/directoryQR"');
+    const action = /^\/sak\//i.test(path) ? '/SAK/directory' : '/directoryQR';
+    html = html.replace('action="/"', `action="${action}"`);
     return reply(html, upstream.status);
   } catch {
     return reply('Project email directory is temporarily unavailable. Please try again shortly.', 502);
   }
 }
-export const config = { path: ['/directoryQR','/directoryQR/','/directoryqr','/directoryqr/'] };
+export const config = { path: ['/directoryQR','/directoryQR/','/directoryqr','/directoryqr/','/SAK/directory','/SAK/directory/','/sak/directory','/sak/directory/'] };
