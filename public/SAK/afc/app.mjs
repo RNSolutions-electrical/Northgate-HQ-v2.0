@@ -1,6 +1,7 @@
 import {sizes,cValue,demo,descendants} from './engine.mjs';
 import {blankStudy,addNode,reparent,importStudy,incomingSegment,id,FAULTS,SOURCE_URL} from './model.mjs';
 import {scenarios,modeledEnvelope} from './scenario.mjs';
+import {help,generatorMethodHelp} from './help.mjs';
 const $=id=>document.getElementById(id),KEY='rnsolutions.sak.afc.v1',fmt=x=>Number.isFinite(x)?Math.ceil(x).toLocaleString('en-US')+' A':'—';
 const e=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;if(cls)n.className=cls;return n;};
 let d,selected,showPVC=true,ready=false;
@@ -10,11 +11,16 @@ $('compare').checked=showPVC;
 const active=()=>d.nodes.find(n=>n.id===selected);
 const opt=(v,label)=>({v,label});
 function save(){try{localStorage.setItem(KEY,JSON.stringify({document:d,selected,showPVC}));$('save').textContent='Saved in this browser';}catch{$('save').textContent='Local saving unavailable; export backup.';}}
+let helpReturn;
+function openHelp(label,description,button){helpReturn=button;$('helpTitle').textContent=label;$('helpText').textContent=description;$('fieldHelp').showModal();$('closeHelp').focus();}
+$('closeHelp').onclick=()=>$('fieldHelp').close();
+$('fieldHelp').addEventListener('close',()=>{if(helpReturn?.isConnected)helpReturn.focus();});
+function helpButton(label,description=help[label]){if(!description)return null;const b=e('button','?','help-trigger');b.type='button';b.setAttribute('aria-label','Help: '+label);b.setAttribute('aria-haspopup','dialog');b.onclick=()=>openHelp(label,description,b);return b;}
 function field(label,value,set,options,type='text',rebuild=false){
- const l=e('label',label);let a;
+ const wrapper=e('div',undefined,'field');const heading=e('div',undefined,'field-heading');const l=e('label',label);const inputId='input-'+id();l.htmlFor=inputId;heading.append(l);const helpBtn=helpButton(label,label==='Source method'&&options?.some(x=>x.v==='reactance')?generatorMethodHelp:help[label]);if(helpBtn)heading.append(helpBtn);let a;
  if(options){a=e('select');for(const x of options){const o=e('option',typeof x==='object'?x.label:x);o.value=typeof x==='object'?x.v:x;a.append(o);}a.value=value??'';}
  else{a=e('input');a.type=type;if(type==='number')a.step='any';a.value=value??'';}
- a.setAttribute('aria-label',label);a.addEventListener(options?'change':'input',()=>{set(a.value);if(rebuild)render();else refresh();});l.append(a);return l;
+ a.id=inputId;a.setAttribute('aria-label',label);a.addEventListener(options?'change':'input',()=>{set(a.value);if(rebuild)render();else refresh();});wrapper.append(heading,a);return wrapper;
 }
 const nodeField=(n,label,key,type='text',opts,rebuild=false)=>field(label,n[key],v=>n[key]=key==='phase'?+v:v,opts,type,rebuild);
 function metadata(){const c=$('metadata');c.replaceChildren(...[['Study title','title'],['Project / reference','reference'],['Prepared by','preparedBy'],['Calculation date','date']].map(([l,k])=>field(l,d[k],v=>d[k]=v,null,k==='date'?'date':'text')));}
@@ -92,5 +98,7 @@ function stage(labels=false){if(!ready)return false;const host=$('printArea');ho
 }
 let prepared=false;function print(labels){if(stage(labels)){prepared=true;window.print();}}
 $('print').onclick=()=>print(false);$('labels').onclick=()=>print(true);
+for(const [host,label] of [['addHelp','Add equipment below selected'],['compareHelp','Show all-PVC comparison']])$(host).append(helpButton(label));
+$('quickHelp').onclick=()=>openHelp('How to start a study','Know the available fault current at your service? Use Utility / known AFC and enter it in amperes. Enter the equipment short-circuit rating separately in kA only if verified. Then add each downstream location with its actual conductor run. Use the ? beside an input for examples and explanations. Your browser draft is saved locally; export a JSON backup before starting a different job.',$('quickHelp'));
 window.addEventListener('beforeprint',()=>{if(!prepared){if(!stage(false))$('printArea').replaceChildren(e('p','Incomplete study — no calculated labels.'));}});window.addEventListener('afterprint',()=>{prepared=false;$('printArea').replaceChildren();});
 render();
