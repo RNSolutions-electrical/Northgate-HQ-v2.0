@@ -15,7 +15,7 @@
 <div class="workspace">
 <aside class="controls" aria-label="Notepad tools">
 <section class="panel"><div class="section-title"><h2>Digital notepad</h2><span class="badge" id="pageCount">1 sheet</span></div>
-<p>Type directly on the 25 numbered lines. Add a sheet to keep going.</p>
+<p>Rename the heading and type directly on the 25 numbered lines. Add a sheet to keep going.</p>
 <div class="row"><button id="addPage" type="button" class="primary">+ New sheet</button></div>
 <div class="page-list" id="pageList" role="group" aria-label="Saved digital sheets"></div>
 <div class="row"><button id="printCurrent" type="button">Print current</button><button id="printAll" type="button">Print all</button></div>
@@ -23,7 +23,7 @@
 <p class="small" id="saveStatus" role="status">Drafts are stored only in this browser.</p>
 </section>
 <section class="panel"><h2>Blank paper batch</h2><p>Generate fresh pages with unique QR codes. This does not change your digital notes.</p>
-<label for="batchCount">Number of sheets</label><div class="row"><input id="batchCount" type="number" inputmode="numeric" min="1" max="100" step="1" value="10"><button id="printBlank" type="button" class="primary">Print blank batch</button></div>
+<label for="batchTitle">Printed sheet title</label><input id="batchTitle" class="title-field" type="text" maxlength="48" value="Project Notes" autocomplete="off"><label for="batchCount">Number of sheets</label><div class="row"><input id="batchCount" type="number" inputmode="numeric" min="1" max="100" step="1" value="10"><button id="printBlank" type="button" class="primary">Print blank batch</button></div>
 <div class="quick" role="group" aria-label="Quick quantities"><button type="button" data-count="1">1</button><button type="button" data-count="5">5</button><button type="button" data-count="10">10</button><button type="button" data-count="25">25</button><button type="button" data-count="50">50</button></div>
 <p class="small">US Letter · 8½ × 11″ · actual size (100%). Use one print copy per batch. Generate another batch for more unique IDs.</p>
 </section>
