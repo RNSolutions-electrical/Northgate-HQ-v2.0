@@ -46,3 +46,8 @@ test('one stale or incompatible row rejects the whole estimate save',()=>{
  assert.throws(()=>applyTakeoffQuantities(doc,[{...updates[1],previous:1,unit:'EA'}]),/changed/);
  assert.deepEqual(doc.entries[0].items.map(w=>w.qty),[1,1]);
 });
+
+test('unassigned drawing annotations remain visible when filtering a work item',()=>{
+ const marks=[{id:'free',item:'',kind:'highlight',file:0,page:1},{id:'box',item:'',kind:'rectangle',file:0,page:1},{id:'other',item:'b',kind:'highlight',file:0,page:1},{id:'count',item:'a',kind:'marker',file:0,page:1},{id:'otherpage',item:'',kind:'highlight',file:0,page:2}];
+ assert.deepEqual(filterSheetMarks(marks,0,1,'a').map(m=>m.id),['free','box','count']);
+});

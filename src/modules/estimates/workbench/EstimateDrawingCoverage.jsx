@@ -9,7 +9,7 @@ import {changeTakeoffGroup,filterSheetMarks,takeoffUpdate} from './takeoffPanel.
 import {isLinearWorkItem} from './drawingCoverage.mjs';
 import {calibrateDistance,routeMeasurement,routeTotal,runStyle,LINE_PATTERNS,LINE_WEIGHTS,takeoffTotals,linearQuantityByWorkItem,numberRuns,runChoices,runMidpoint,nearestRun,translateRun} from './linearTakeoff.mjs';
 import React,{useEffect,useImperativeHandle,useMemo,useRef,useState} from 'react';
-import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent} from './drawingCoverage.mjs';
+import {COVERAGE_COLORS,COUNTER_SHAPES,COUNTER_SIZES,counterStyle,restyleSheetCounters,counterSequence,workItemsForDrawing,toggleCounterSelection,updateSelectedCounters,nearestCounter,changeMarkHistory,countsFor,drawingCountCsv,navigationDelta,normalizedPoint,originalFromArchive,pointerIntent,canDrawMark} from './drawingCoverage.mjs';
 import {drawingKeyboardDelta,drawingWheelLayout} from './drawingControls.mjs';
 import {shouldPanDrawGesture,markAtDrawingPoint} from './drawingMarkInteraction.mjs';
 import {counterPending} from './electricalCounterHandoff.mjs';
@@ -361,7 +361,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,catalog
   const hit=stage.current.getBoundingClientRect(),inside=hit.width>0&&xy[0]>=hit.left&&xy[0]<=hit.right&&xy[1]>=hit.top&&xy[1]<=hit.bottom;
   if(pointers.current.size===1){
    initial.current=[...xy];
-   gesture.current={kind:inside&&e.button===0&&(['select','select-run'].includes(mode)||(mutable&&item))?mode:'pan',button:e.button,point:normalizedPoint(...xy,hit),last:xy,far:false,pinched:false,trace:[]};
+   gesture.current={kind:inside&&e.button===0&&(['select','select-run'].includes(mode)||canDrawMark(mode,{mutable,item,linearItem:isLinearWorkItem(active)}))?mode:'pan',button:e.button,point:normalizedPoint(...xy,hit),last:xy,far:false,pinched:false,trace:[]};
   }else{if(gesture.current)gesture.current.pinched=true;setWorking(null);}
  }
  function pmove(e){
@@ -416,7 +416,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,catalog
    }
    return;
   }
-  if(!mutable||!item)return;
+  if(!canDrawMark(g.kind,{mutable,item,linearItem:isLinearWorkItem(active)}))return;
   if(g.kind==='linear'){
    if(annotation)return;
    if(armed&&!g.far&&travel<=6){addTraceEvent(armed,g.point);return;}
@@ -543,7 +543,7 @@ export default function EstimateDrawingCoverage({assemblyTools,catalogue,catalog
   if((path.length||calibrating||annotation||armed)&&!window.confirm('Switch tools and discard the unfinished trace?'))return;
   clearSelection();leaveRun();setGroupEdit('');setWheel(null);setMode(id);
  };
- const disabledMode=id=>id==='linear'?!item||busy:!['pan','select','select-run'].includes(id)&&(!mutable||!item||id==='count'&&isLinearWorkItem(active));
+ const disabledMode=id=>id==='linear'?!item||busy:!['pan','select','select-run'].includes(id)&&!canDrawMark(id,{mutable,item,linearItem:isLinearWorkItem(active)});
  const modeActions=MODES.filter(([id])=>!modern||id!=='select-run').map(([id,label])=>({id,label:modern&&id==='select'?'Select':label,onClick:()=>setTool(id),disabled:disabledMode(id),pressed:mode===id||(modern&&id==='select'&&mode==='select-run')}));
  const selectItemAction={id:'item-counters',label:'Select all item counters',disabled:!active||!counts.total||busy||!!unfinished(),onClick:()=>selectItemCounters(item)};
  const totalAction={id:'totals',label:showTotals?'Hide takeoff totals':'Show takeoff totals',onClick:()=>showTotals?closeTotals():setShowTotals(true),pressed:showTotals};

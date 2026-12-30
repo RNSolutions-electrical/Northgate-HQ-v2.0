@@ -77,6 +77,11 @@ export function changeMarkHistory(history,type,next){
 export function normalizedPoint(clientX,clientY,rect){
  return [clip((clientX-rect.left)/rect.width),clip((clientY-rect.top)/rect.height)];
 }
+// Free annotations may be drawn without a quantity-bearing work item.
+export const isFreeDrawingAnnotation=kind=>kind==='highlight'||kind==='rectangle';
+export function canDrawMark(kind,{mutable,item,linearItem=false}){
+ return !!mutable&&(isFreeDrawingAnnotation(kind)||!!item&&(kind==='linear'||kind==='count'&&!linearItem));
+}
 export function pointerIntent(mode,distance,pointers,button){
  if(pointers>1||button!==0||mode==='pan')return 'pan';
  if(mode==='count')return distance<=6?'marker':'pan';

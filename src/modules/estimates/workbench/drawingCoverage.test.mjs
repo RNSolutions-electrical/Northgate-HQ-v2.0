@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {toggleCounterSelection,updateSelectedCounters,counterSequence,workItemsForDrawing,createDrawingWorkDraft,editCounter,nearestCounter,changeMarkHistory,counterStyle,restyleSheetCounters,COUNTER_SIZES,normalizedPoint,drawingCountCsv,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive} from './drawingCoverage.mjs';
+import {toggleCounterSelection,updateSelectedCounters,counterSequence,workItemsForDrawing,createDrawingWorkDraft,editCounter,nearestCounter,changeMarkHistory,counterStyle,restyleSheetCounters,COUNTER_SIZES,normalizedPoint,drawingCountCsv,pointerIntent,navigationDelta,countsFor,applyDrawingCount,originalFromArchive,canDrawMark} from './drawingCoverage.mjs';
 import {zipFiles} from './estimatePackage.mjs';
 
 test('a tap counts once, never a drag, pinch or non-count gesture',()=>{
@@ -10,6 +10,20 @@ test('a tap counts once, never a drag, pinch or non-count gesture',()=>{
  assert.equal(pointerIntent('rectangle',60,1,0),'rectangle');
  assert.deepEqual(normalizedPoint(300,280,{left:100,top:80,width:800,height:400}),[.25,.5]);
  assert.deepEqual(normalizedPoint(150,140,{left:0,top:0,width:600,height:280}),[.25,.5]);
+});
+test('free annotations need an editable drawing, not a work item',()=>{
+ for(const kind of ['highlight','rectangle']){
+  assert.equal(canDrawMark(kind,{mutable:true,item:''}),true);
+  assert.equal(canDrawMark(kind,{mutable:false,item:''}),false);
+ }
+ for(const kind of ['count','linear']){
+  assert.equal(canDrawMark(kind,{mutable:true,item:''}),false);
+  assert.equal(canDrawMark(kind,{mutable:false,item:'a'}),false);
+ }
+ assert.equal(canDrawMark('count',{mutable:true,item:'a',linearItem:true}),false);
+ assert.equal(canDrawMark('count',{mutable:true,item:'a'}),true);
+ assert.equal(canDrawMark('linear',{mutable:true,item:'a',linearItem:true}),true);
+ assert.deepEqual(countsFor([{kind:'highlight',item:'',file:0,page:1},{kind:'rectangle',item:'',file:0,page:1}],'',0,1),{total:0,page:0});
 });
 test('WASD pans only when not typing or running a modified shortcut',()=>{
  assert.deepEqual(navigationDelta({key:'D'}),[-42,0]);

@@ -1,7 +1,7 @@
-import {applyDrawingCount,applyDrawingLength,isLinearWorkItem,workItemsForDrawing} from './drawingCoverage.mjs';
+import {applyDrawingCount,applyDrawingLength,isLinearWorkItem,workItemsForDrawing,isFreeDrawingAnnotation} from './drawingCoverage.mjs';
 const takeoff=m=>m.kind==='marker'||m.kind==='linear';
 export function filterSheetMarks(marks,file,page,item){
- return marks.filter(m=>m.file===file&&m.page===page&&(!item||m.item===item));
+ return marks.filter(m=>m.file===file&&m.page===page&&(!item||m.item===item||m.item===''&&isFreeDrawingAnnotation(m.kind)));
 }
 export function changeTakeoffGroup(marks,ids,destination){
  const groups=new Set(ids);
