@@ -8,6 +8,7 @@ import { MODULES } from './modules/registry.js';
 import { lazy, Suspense } from 'react';
 import { LegacyServiceScorecardRedirect } from './modules/service-calls/LegacyServiceScorecardRedirect.jsx';
 const InventoryScanRoute = lazy(() => import('./modules/inventory/InventoryWorkspace.jsx').then(m => ({ default: m.InventoryScanRoute })));
+const AccountNotes = lazy(() => import('./modules/sak-notes/AccountNotes.jsx'));
 const WorkbenchRoute = lazy(() => import('./modules/estimates/workbench/WorkbenchRoute.jsx'));
 
 /**
@@ -22,6 +23,7 @@ export default function App() {
       <ClerkLoading><WorkspaceLoading label="Checking sign-in…" centered /></ClerkLoading>
       <SignedIn>
         <ToolAvailabilityProvider><Routes>
+          {import.meta.env.VITE_APP_ENV === 'staging' && <Route path="/sak-notes-account" element={<Suspense fallback={<WorkspaceLoading label="Opening account notes…" />}><AccountNotes /></Suspense>} />}
           <Route element={<AppLayout />}>
             <Route path="/estimates">
               <Route path="assemblies" element={<Suspense fallback={<WorkspaceLoading label="Opening Assemblies…" />}><WorkbenchRoute libraryOnly /></Suspense>} />
