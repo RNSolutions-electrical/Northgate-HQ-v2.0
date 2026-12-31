@@ -1,10 +1,12 @@
 import {createQrSvg} from './qr.js';
+import {makeNotesPdf} from './notes-pdf.js';
 const KEY='rnsolutions.sak.projectNotes.v1';
 const ALPHABET='23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const ID=/^CN-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}$/;
 const MAX_SHEETS=500;
-const DEFAULT_TITLE='Project Notes';
+const DEFAULT_TITLE='SAK Notes';
 const sheetTitle=p=>p.title?.trim()||DEFAULT_TITLE;
+const preserveLegacyTitle=p=>p.title===undefined?{...p,title:'Project Notes'}:p;
 function printTitleClass(value){
  const ctx=document.createElement('canvas').getContext('2d');
  for(const size of [29,24,20,16,12,9]){
@@ -31,12 +33,12 @@ function load(){
   if(raw){
    const a=JSON.parse(raw);
    if(Array.isArray(a.pages)&&a.pages.length&&a.pages.length<=MAX_SHEETS&&a.pages.every(validPage)&&new Set(a.pages.map(p=>p.id)).size===a.pages.length){
-    knownIDs=new Set(a.pages.map(p=>p.id)); return {pages:a.pages,active:a.pages.some(p=>p.id===a.active)?a.active:a.pages[0].id};
+    const trash=a.trash??[];if(!Array.isArray(trash)||trash.length+a.pages.length>MAX_SHEETS||!trash.every(t=>validPage(t.page)&&typeof t.deletedAt==='string')||new Set([...a.pages,...trash.map(t=>t.page)].map(p=>p.id)).size!==a.pages.length+trash.length)throw new Error('invalid trash');knownIDs=new Set([...a.pages,...trash.map(t=>t.page)].map(p=>p.id)); return {pages:a.pages.map(preserveLegacyTitle),active:a.pages.some(p=>p.id===a.active)?a.active:a.pages[0].id,trash:trash.map(t=>({...t,page:preserveLegacyTitle(t.page)}))};
    }
    throw new Error('invalid draft');
   }
  }catch(e){storageAvailable=false;}
- const p=blankPage();return {pages:[p],active:p.id};
+ const p=blankPage();return {pages:[p],active:p.id,trash:[]};
 }
 function persist(){
  const label=$('saveStatus');
@@ -86,7 +88,7 @@ function makeSheet(page,idx,total,editable){
   }else r.append(el('span','line-text',line));
   lines.append(r);
  });
- s.append(lines);const foot=el('footer','sheet-footer');foot.append(el('span','','PROJECT NOTES / RN SOLUTIONS'),el('span','',`SHEET ${String(idx+1).padStart(2,'0')} / ${String(total).padStart(2,'0')}`));s.append(foot);return s;
+ s.append(lines);const foot=el('footer','sheet-footer');foot.append(el('span','','SAK NOTES / RN SOLUTIONS'),el('span','',`SHEET ${String(idx+1).padStart(2,'0')} / ${String(total).padStart(2,'0')}`));s.append(foot);return s;
 }
 function renderList(){
  $('pageCount').textContent=state.pages.length+' sheet'+(state.pages.length===1?'':'s');
@@ -94,7 +96,9 @@ function renderList(){
  state.pages.forEach((p,i)=>{
   const b=el('button');b.type='button';b.setAttribute('aria-current',String(p.id===state.active));b.append(el('span','',`${i+1}. ${p.project||sheetTitle(p)}`),el('small','',p.id));b.addEventListener('click',()=>{state.active=p.id;persist();render();});list.append(b);
  });
- $('addPage').disabled=state.pages.length>=MAX_SHEETS;
+ $('addPage').disabled=state.pages.length+state.trash.length>=MAX_SHEETS;
+ $('deletePage').disabled=state.pages.length===1&&state.pages.length+state.trash.length>=MAX_SHEETS;
+ $('trashCount').textContent=String(state.trash.length);const trashList=$('trashList');trashList.replaceChildren();state.trash.forEach(t=>{const row=el('div','trash-row');row.append(el('span','',sheetTitle(t.page)+' · '+t.page.id));const b=el('button','','Restore');b.type='button';b.onclick=()=>{state.trash=state.trash.filter(x=>x!==t);state.pages.push(t.page);state.active=t.page.id;persist();render()};row.append(b);trashList.append(row)});
 }
 function render(){
  renderList();const idx=state.pages.findIndex(p=>p.id===state.active);$('editorLabel').textContent='Sheet '+(idx+1)+' of '+state.pages.length;
@@ -107,9 +111,19 @@ function printPages(pages){stage(pages);window.print();}
 function newBatch(count,title){return Array.from({length:count},()=>blankPage(title));}
 state=load();render();persist();
 $('addPage').addEventListener('click',()=>{
- if(state.pages.length>=MAX_SHEETS)return;
+ if(state.pages.length+state.trash.length>=MAX_SHEETS)return;
  const p=blankPage(sheetTitle(activePage()));state.pages.push(p);state.active=p.id;persist();render();$('sheetHost').querySelector('input').focus();
 });
+$('deletePage').addEventListener('click',()=>{
+ const p=activePage();if(!confirm('Move "'+sheetTitle(p)+'" ('+p.id+') to Trash? You can restore it later.'))return;
+ if(state.pages.length===1&&state.pages.length+state.trash.length>=MAX_SHEETS)return;
+ const i=state.pages.indexOf(p);state.trash.push({page:p,deletedAt:new Date().toISOString()});state.pages.splice(i,1);
+ if(!state.pages.length)state.pages.push(blankPage());state.active=state.pages[Math.min(i,state.pages.length-1)].id;persist();render();$('trashPanel').open=true;
+});
+function saveFile(blob,name){const u=URL.createObjectURL(blob);const a=el('a');a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),30000)}
+async function exportPdf(pages,name){const buttons=[$('pdfCurrent'),$('pdfAll')];buttons.forEach(b=>b.disabled=true);try{const copy=structuredClone(pages);saveFile(await makeNotesPdf(copy),name)}catch(err){alert('Could not create PDF: '+err.message)}finally{buttons.forEach(b=>b.disabled=false)}}
+$('pdfCurrent').onclick=()=>exportPdf([activePage()],'SAK-Notes-'+activePage().id+'.pdf');
+$('pdfAll').onclick=()=>exportPdf(state.pages,'SAK-Notes-'+new Date().toISOString().slice(0,10)+'.pdf');
 $('printCurrent').addEventListener('click',()=>printPages([activePage()]));
 $('printAll').addEventListener('click',()=>printPages(state.pages));
 $('printBlank').addEventListener('click',()=>{
@@ -122,7 +136,7 @@ document.querySelectorAll('[data-count]').forEach(b=>b.addEventListener('click',
 window.addEventListener('beforeprint',()=>{if(!printPrepared)stage([activePage()]);});
 window.addEventListener('afterprint',()=>{$('printArea').replaceChildren();printPrepared=false;});
 $('downloadNotes').addEventListener('click',()=>{
- const blob=new Blob([JSON.stringify({format:'RN-Project-Notes-1',pages:state.pages,active:state.active},null,2)],{type:'application/json'});const u=URL.createObjectURL(blob);const a=el('a');a.href=u;a.download='Project-Notes-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
+ const blob=new Blob([JSON.stringify({format:'RN-Project-Notes-1',pages:[...state.pages,...state.trash.map(t=>t.page)],active:state.active,trash:state.trash.map(t=>({id:t.page.id,deletedAt:t.deletedAt}))},null,2)],{type:'application/json'});const u=URL.createObjectURL(blob);const a=el('a');a.href=u;a.download='SAK-Notes-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);
 });
 $('importNotes').addEventListener('click',()=>$('importFile').click());
 $('importFile').addEventListener('change',async e=>{
@@ -131,11 +145,11 @@ $('importFile').addEventListener('change',async e=>{
   if(f.size>5*1024*1024)throw new Error();
   const data=JSON.parse(await f.text());
   if(data.format!=='RN-Project-Notes-1'||!Array.isArray(data.pages)||!data.pages.every(validPage)||new Set(data.pages.map(p=>p.id)).size!==data.pages.length)throw new Error();
-  const current=new Set(state.pages.map(p=>p.id));
-  const add=data.pages.filter(p=>!current.has(p.id));
-  if(state.pages.length+add.length>MAX_SHEETS)throw new Error();
-  add.forEach(p=>knownIDs.add(p.id));state.pages.push(...add);
-  if(add.length)state.active=add[0].id;
+  const deleted=data.trash??[];if(!Array.isArray(deleted)||!deleted.every(t=>t&&data.pages.some(p=>p.id===t.id)&&typeof t.deletedAt==='string')||new Set(deleted.map(t=>t.id)).size!==deleted.length)throw new Error();const trashed=new Map(deleted.map(t=>[t.id,t.deletedAt]));const current=new Set([...state.pages,...state.trash.map(t=>t.page)].map(p=>p.id));
+  const add=data.pages.filter(p=>!current.has(p.id)).map(preserveLegacyTitle);
+  if(state.pages.length+state.trash.length+add.length>MAX_SHEETS)throw new Error();
+  add.forEach(p=>{knownIDs.add(p.id);if(trashed.has(p.id))state.trash.push({page:p,deletedAt:trashed.get(p.id)});else state.pages.push(p)});
+  const first=add.find(p=>!trashed.has(p.id));if(first)state.active=first.id;
   persist();render();alert(add.length+' sheets imported. Existing page IDs were left unchanged.');
- }catch{alert('Could not import this Project Notes backup. Your existing sheets are unchanged.');}
+ }catch{alert('Could not import this SAK Notes backup. Your existing sheets are unchanged.');}
 });

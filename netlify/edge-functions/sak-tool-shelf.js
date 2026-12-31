@@ -1,7 +1,7 @@
 // RN Solutions tool shelf. No HQ dependencies, customer records, or credentials.
 const CATALOG = [
   { name: 'Project Email Directory', type: 'Communication', description: 'Find a project’s Procore email address and copy it into your CC field.', href: '/SAK/directory', access: 'Northgate team · Company email required', icon: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>' },
-  { name: 'Project Notes', type: 'Documentation', description: 'Type on numbered sheets or print fresh letter-size batches with unique QR page IDs.', href: '/SAK/project-notes/', access: 'Browser-local · No account required', icon: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>' },
+  { name: 'SAK Notes', type: 'Documentation', description: 'Type on numbered sheets or print fresh letter-size batches with unique QR page IDs.', href: '/SAK/project-notes/', access: 'Browser-local · No account required', icon: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>' },
   { name: 'Available Fault Current', type: 'Electrical', description: 'Model feeder segments, compare raceway scenarios and print draft fault-current reports and labels.', href: '/SAK/afc/', access: 'Browser-local · Draft engineering utility', icon: '<path d="m13 2-8 12h6l-1 8 9-12h-6z"/>' }
 ];
 const html = `<!doctype html>

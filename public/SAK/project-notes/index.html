@@ -3,7 +3,7 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#10151c">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-<title>Project Notes | RN Solutions</title>
+<title>SAK Notes | RN Solutions</title>
 <link rel="stylesheet" href="/SAK/project-notes/notes.css">
 <script type="module" src="/SAK/project-notes/notes.js"></script>
 </head>
@@ -11,19 +11,19 @@
 <div id="screen">
 <header class="mast"><a href="/SAK" class="brand"><span class="mark">RN</span> RN Solutions <span class="back">/ SAK</span></a><span class="eyebrow">Tool 002 · Documentation</span></header>
 <main>
-<section class="intro"><div><p class="eyebrow">Digital + paper</p><h1>Project Notes.</h1><p class="desc">Write here or print a fresh stack for your clipboard. Every new sheet gets its own scan-ready page ID.</p></div></section>
+<section class="intro"><div><p class="eyebrow">Digital + paper</p><h1>SAK Notes.</h1><p class="desc">Write here or print a fresh stack for your clipboard. Every new sheet gets its own scan-ready page ID.</p></div></section>
 <div class="workspace">
 <aside class="controls" aria-label="Notepad tools">
 <section class="panel"><div class="section-title"><h2>Digital notepad</h2><span class="badge" id="pageCount">1 sheet</span></div>
 <p>Rename the heading and type directly on the 25 numbered lines. Add a sheet to keep going.</p>
 <div class="row"><button id="addPage" type="button" class="primary">+ New sheet</button></div>
 <div class="page-list" id="pageList" role="group" aria-label="Saved digital sheets"></div>
-<div class="row"><button id="printCurrent" type="button">Print current</button><button id="printAll" type="button">Print all</button></div>
-<div class="row"><button id="downloadNotes" type="button">Export notes</button><button id="importNotes" type="button">Import notes</button><input id="importFile" type="file" accept="application/json,.json" hidden></div>
+<div class="row"><button id="deletePage" type="button" class="danger">Delete current sheet</button></div><details id="trashPanel"><summary>Trash <span id="trashCount">0</span></summary><p>Deleted sheets stay here for recovery.</p><div id="trashList"></div></details><div class="row"><button id="printCurrent" type="button">Print current</button><button id="printAll" type="button">Print all</button></div>
+<div class="row"><button id="pdfCurrent" type="button">PDF current</button><button id="pdfAll" type="button">PDF combined</button></div><div class="row"><button id="downloadNotes" type="button">Export backup</button><button id="importNotes" type="button">Import backup</button><input id="importFile" type="file" accept="application/json,.json" hidden></div>
 <p class="small" id="saveStatus" role="status">Drafts are stored only in this browser.</p>
 </section>
 <section class="panel"><h2>Blank paper batch</h2><p>Generate fresh pages with unique QR codes. This does not change your digital notes.</p>
-<label for="batchTitle">Printed sheet title</label><input id="batchTitle" class="title-field" type="text" maxlength="48" value="Project Notes" autocomplete="off"><label for="batchCount">Number of sheets</label><div class="row"><input id="batchCount" type="number" inputmode="numeric" min="1" max="100" step="1" value="10"><button id="printBlank" type="button" class="primary">Print blank batch</button></div>
+<label for="batchTitle">Printed sheet title</label><input id="batchTitle" class="title-field" type="text" maxlength="48" value="SAK Notes" autocomplete="off"><label for="batchCount">Number of sheets</label><div class="row"><input id="batchCount" type="number" inputmode="numeric" min="1" max="100" step="1" value="10"><button id="printBlank" type="button" class="primary">Print blank batch</button></div>
 <div class="quick" role="group" aria-label="Quick quantities"><button type="button" data-count="1">1</button><button type="button" data-count="5">5</button><button type="button" data-count="10">10</button><button type="button" data-count="25">25</button><button type="button" data-count="50">50</button></div>
 <p class="small">US Letter · 8½ × 11″ · actual size (100%). Use one print copy per batch. Generate another batch for more unique IDs.</p>
 </section>
